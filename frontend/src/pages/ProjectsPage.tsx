@@ -4,6 +4,7 @@ import axios from 'axios';
 import { useNavigate } from 'react-router-dom';
 import { ArrowRight, Clock3, Copy, FolderOpen, ImagePlus, Layers3, LoaderCircle, Pencil, Plus, RefreshCw, Search, Sparkles, Trash2, X } from 'lucide-react';
 import SiteHeader from '../layouts/SiteHeader';
+import { useDialogKeyboard } from '../components/useDialogKeyboard';
 import { authSession } from '../services/authSession';
 import { projectApi } from '../services/projectApi';
 import { assetApi } from '../services/assetApi';
@@ -96,6 +97,7 @@ export default function ProjectsPage() {
   const openRename = (p: Project) => {setSelected(p);setName(p.name);setError('');setDialog('rename');};
   const openDelete = (p: Project) => {setSelected(p);setError('');setDialog('delete');};
   const close = () => {if (!busy) {setDialog(null);setSelected(null);}};
+  useDialogKeyboard(dialog !== null, '.lum-project-modal', close);
   const save = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     const cleaned = name.trim();

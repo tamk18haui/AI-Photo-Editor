@@ -102,7 +102,7 @@ export default function LoginPage() {
 
     if (!error.response) {
       showNotice(
-        'Không thể kết nối Backend. Vui lòng kiểm tra Spring Boot.'
+        'Không thể kết nối máy chủ. Vui lòng kiểm tra mạng và thử lại.'
       );
       return;
     }
@@ -135,7 +135,7 @@ export default function LoginPage() {
     } else if (status === 429) {
       showNotice('Quá nhiều yêu cầu. Vui lòng thử lại sau.');
     } else if (status >= 500) {
-      showNotice('Backend đang gặp lỗi. Vui lòng thử lại.');
+      showNotice('Dịch vụ đang gặp sự cố. Vui lòng thử lại sau.');
     } else {
       showNotice('Không thể xử lý yêu cầu.');
     }
@@ -193,7 +193,7 @@ export default function LoginPage() {
           });
 
       if (!response.accessToken) {
-        showNotice('Backend không trả về access token.');
+        showNotice('Chưa thể hoàn tất đăng nhập. Vui lòng thử lại.');
         return;
       }
 
@@ -563,7 +563,7 @@ export default function LoginPage() {
 
               <div className="lum-auth-security">
                 <ShieldCheck size={17} />
-                Xác thực tài khoản qua Spring Boot API
+                Không gian riêng cho ảnh và dự án của bạn
               </div>
             </div>
           </section>

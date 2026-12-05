@@ -6,12 +6,13 @@ import { projectVersionsApi } from '../services/projectVersionsApi';
 import type { ProjectVersion } from '../services/projectVersionsApi';
 import { assetApi } from '../services/assetApi';
 import { authSession } from '../services/authSession';
+import { useDialogKeyboard } from '../components/useDialogKeyboard';
 import {
-  ArrowLeft, Brush, ChevronLeft, ChevronRight,
-  CircleHelp, Cloud, Crop, Download, Eraser, Expand,
-  FlipHorizontal, FolderOpen, Grid2X2, Heart, Image as ImageIcon,
-  ImagePlus, Layers3, LayoutTemplate, Move, Paintbrush, Palette,
-  Redo2, RotateCw, Save, SlidersHorizontal, History, BookmarkPlus,
+  ArrowLeft, ChevronLeft, ChevronRight,
+  CircleHelp, Cloud, Crop, Download,
+  FlipHorizontal, FolderOpen, Image as ImageIcon,
+  ImagePlus, Layers3, LayoutTemplate, Move, Palette,
+  Redo2, RotateCw, SlidersHorizontal, History, BookmarkPlus,
   Sparkles, Sticker, Type, Undo2, WandSparkles, ZoomIn, ZoomOut,
 } from 'lucide-react';
 import GeminiChat from '../features/gemini/GeminiFullChat';
@@ -25,49 +26,34 @@ import type { LocalAiJob, LocalAiOperation } from '../services/localAiApi';
 import './editor-modern.css';
 import './editor-v4.css';
 import './editor-versions-n1.css';
+import './studio-refresh.css';
 
 import ShapeTool, { type ShapeType } from '../features/editor/creative/shapes/ShapeTool';
 import StickerTool, { type StickerItem } from '../features/editor/creative/stickers/StickerTool';
-type Category = 'template' | 'edit' | 'beauty' | 'design' | 'remove' | 'filters' | 'adjust' | 'effects' | 'background' | 'ai';
+type Category = 'template' | 'edit' | 'design' | 'filters' | 'adjust' | 'background' | 'ai';
 type ToolItem = { id: string; label: string; status?: 'soon'; icon?: typeof Sparkles };
 type CategoryItem = { id: Category; label: string; icon: typeof Sparkles; children: ToolItem[] };
 
 const categories: CategoryItem[] = [
-  { id: 'template', label: 'Template', icon: LayoutTemplate, children: [
-    {id:'frame-none',label:'Không khung',icon:LayoutTemplate},{id:'frame-simple',label:'Khung viền',icon:LayoutTemplate},{id:'frame-polaroid',label:'Polaroid',icon:LayoutTemplate},{id:'frame-film',label:'Cuộn phim',icon:LayoutTemplate} ] },
-  { id: 'edit', label: 'Chỉnh sửa', icon: Crop, children: [
-    {id:'crop',label:'Cắt tỷ lệ',icon:Crop},{id:'rotate',label:'Xoay ảnh',icon:RotateCw},{id:'flip',label:'Lật ngang',icon:FlipHorizontal},
-    {id:'expand',label:'Mở rộng AI',icon:Expand,status:'soon'} ] },
-  { id: 'beauty', label: 'Nâng cao AI', icon: Heart, children: [
-    {id:'n4-upscale2',label:'AI Upscale 2×',icon:Sparkles},{id:'n4-upscale4',label:'AI Upscale 4×',icon:Sparkles},{id:'n4-denoise',label:'AI khử nhiễu',icon:WandSparkles},{id:'n4-faceRestore',label:'Phục hồi khuôn mặt AI',icon:WandSparkles},{id:'beauty-auto',label:'Tự động',status:'soon'},{id:'face',label:'Chỉnh mặt',status:'soon'},{id:'slim',label:'Kéo thon',status:'soon'},
-    {id:'lift',label:'Nâng cơ',status:'soon'},{id:'skin',label:'Chỉnh da',status:'soon'},{id:'body',label:'Chỉnh thể',status:'soon'},
-    {id:'makeup',label:'Trang điểm',status:'soon'},{id:'brush',label:'Cọ',status:'soon'},{id:'skin-tone',label:'Tông da',status:'soon'},
-    {id:'hair',label:'Chỉnh tóc',status:'soon'},{id:'beauty-ai',label:'Chỉnh bằng AI',status:'soon'} ] },
-  { id:'design',label:'Thiết kế',icon:Layers3,children:[
-    {id:'text',label:'Văn bản',icon:Type},
-    {id:'sticker',label:'Nhãn / Sticker',icon:Sticker},
-    {id:'add-image',label:'Thêm ảnh',icon:ImagePlus},
-    {id:'photo-collage',label:'Ghép ảnh',icon:Grid2X2,status:'soon'},
-    {id:'shape',label:'Hình khối'},
-    {id:'drawing',label:'Vẽ tự do',icon:Brush,status:'soon'} ] },
-  { id:'remove',label:'Xóa',icon:Eraser,children:[
-    {id:'remove-object',label:'Xóa vật thể',status:'soon'},{id:'remove-manual',label:'Xóa thủ công',icon:Paintbrush,status:'soon'},
-    {id:'remove-ai',label:'Xóa bằng AI',icon:WandSparkles,status:'soon'},{id:'n4-removeBg',label:'Xóa nền AI N4',icon:WandSparkles} ] },
+  { id:'edit',label:'Cắt & xoay',icon:Crop,children:[
+    {id:'crop',label:'Cắt tỷ lệ',icon:Crop},{id:'rotate',label:'Xoay 90°',icon:RotateCw},{id:'flip',label:'Lật ngang',icon:FlipHorizontal}] },
+  { id:'adjust',label:'Ánh sáng & màu',icon:SlidersHorizontal,children:[{id:'brightness',label:'Điều chỉnh'}] },
   { id:'filters',label:'Bộ lọc',icon:Palette,children:[
     {id:'original',label:'Ảnh gốc'},{id:'bw',label:'Đen trắng'},{id:'vintage',label:'Vintage'},{id:'warm',label:'Ấm áp'},
     {id:'cool',label:'Lạnh'},{id:'vivid',label:'Rực rỡ'},{id:'soft',label:'Mềm mại'},{id:'dramatic',label:'Điện ảnh'} ] },
-  { id:'adjust',label:'Điều chỉnh',icon:SlidersHorizontal,children:[
-    {id:'auto',label:'Tự động'},{id:'n4-enhance',label:'Tăng chất lượng AI',icon:Sparkles},{id:'color',label:'Màu sắc'},{id:'lux',label:'Lux'},
-    {id:'brightness',label:'Độ sáng'},{id:'contrast',label:'Tương phản'},{id:'highlights',label:'Độ chói'},
-    {id:'saturation',label:'Bão hòa'},{id:'temperature',label:'Nhiệt độ màu'},{id:'blur',label:'Làm mờ'} ] },
-  { id:'effects',label:'Hiệu ứng',icon:Sparkles,children:[
-    {id:'glow',label:'Glow',status:'soon'},{id:'grain',label:'Hạt film',status:'soon'},
-    {id:'blur-effect',label:'Làm mờ nghệ thuật',status:'soon'},{id:'light-leak',label:'Ánh sáng rò',status:'soon'} ] },
-  { id:'background',label:'Nền',icon:ImageIcon,children:[
+  { id:'background',label:'Xóa & thay nền',icon:ImageIcon,children:[
+    {id:'n4-removeBg',label:'Xóa nền AI',icon:WandSparkles},
     {id:'bg-color',label:'Nền màu'},{id:'bg-image',label:'Nền hình ảnh'},
     {id:'bg-transparent',label:'Nền trong suốt',icon:ImageIcon} ] },
-  { id:'ai',label:'Chỉnh theo AI',icon:WandSparkles,children:[
-    {id:'prompt',label:'Chỉnh ảnh bằng câu lệnh',icon:WandSparkles} ] },
+  { id:'design',label:'Chữ & đồ họa',icon:Type,children:[
+    {id:'text',label:'Văn bản',icon:Type},{id:'sticker',label:'Sticker',icon:Sticker},
+    {id:'shape',label:'Hình khối',icon:Layers3},{id:'add-image',label:'Chèn ảnh',icon:ImagePlus}] },
+  { id:'template',label:'Khung ảnh',icon:LayoutTemplate,children:[{id:'frame-none',label:'Không khung'}] },
+  { id:'ai',label:'Trợ lý AI',icon:WandSparkles,children:[
+    {id:'prompt',label:'Chỉnh bằng câu lệnh',icon:WandSparkles},
+    {id:'n4-enhance',label:'Tăng chất lượng',icon:Sparkles},
+    {id:'n4-upscale2',label:'Phóng lớn 2×',icon:Sparkles},{id:'n4-upscale4',label:'Phóng lớn 4×',icon:Sparkles},
+    {id:'n4-denoise',label:'Khử nhiễu',icon:WandSparkles},{id:'n4-faceRestore',label:'Phục hồi mặt',icon:WandSparkles}] },
 ];
 
 // Only verified N4 endpoints are directly selectable here. Mask-dependent operations remain pending N2 canvas integration.
@@ -106,7 +92,7 @@ export default function EditorPage(){
   const [active,setActive]=useState<Category>('edit');
   const [selected,setSelected]=useState('crop');
   const [image,setImage]=useState<string|null>(null);
-  const [layersOpen,setLayersOpen]=useState(true);
+  const [layersOpen,setLayersOpen]=useState(()=>window.innerWidth>1100);
   const [layerCommand,setLayerCommand]=useState<{seq:number;patch:Partial<Edits>}|null>(null);
   const [historyCommand,setHistoryCommand]=useState<{seq:number;action:'undo'|'redo'}|null>(null);
   const [exportCommand,setExportCommand]=useState(0);
@@ -117,7 +103,7 @@ export default function EditorPage(){
   const layersBridgeRef=useRef<N5LayerBridge>({flush:async()=>{},prepare:async()=>{},resume:()=>{},renderPng:async()=>{throw new Error('Canvas chưa sẵn sàng');},pickImage:()=>{},pickBackground:()=>{},applyCommands:async()=>{throw new Error('Editor chưa sẵn sàng');},previewCommands:async()=>{throw new Error('Editor chưa sẵn sàng');}});
   const [layerCanUndo,setLayerCanUndo]=useState(false);
   const [layerCanRedo,setLayerCanRedo]=useState(false);
-  const [toolboxCollapsed,setToolboxCollapsed]=useState(false);
+  const [toolboxCollapsed,setToolboxCollapsed]=useState(()=>window.innerWidth<=760);
   const [creativeCommand,setCreativeCommand]=useState<{seq:number;kind:'text'|'sticker'|'shape';value:string;fontFamily?:string}|null>(null);
   const [selectedCreativeLayer,setSelectedCreativeLayer]=useState<{id:string;kind:'text'|'sticker'|'shape';value:string;fontFamily:string;color:string;fontSize:number;width:number;rotation:number;opacity:number;locked:boolean}|null>(null);
   const [creativeEditCommand,setCreativeEditCommand]=useState<{seq:number;id:string;patch:Partial<{value:string;fontFamily:string;color:string;fontSize:number;width:number;rotation:number;opacity:number}>}|null>(null);
@@ -145,7 +131,7 @@ export default function EditorPage(){
     setSelectedCreativeLayer(value);
     if(value?.id && value.id!==lastCreativeSelection.current){
       lastCreativeSelection.current=value.id;
-      setActive('design');setSelected(value.kind==='text'?'text':value.kind==='shape'?'shape':'stickers');
+      setActive('design');setSelected(value.kind==='text'?'text':value.kind==='shape'?'shape':'sticker');
       setSidebarOpen(true);setToolboxCollapsed(false);
     } else if(!value){lastCreativeSelection.current=null;}
   };
@@ -187,6 +173,7 @@ export default function EditorPage(){
   const [versionsBusy,setVersionsBusy]=useState(false);
   const [versionsError,setVersionsError]=useState('');
   const [versionLabel,setVersionLabel]=useState('');
+  useDialogKeyboard(versionsOpen, '.n1-versions-panel', () => { if (!versionsBusy) setVersionsOpen(false); });
   const currentCategory=categories.find(x=>x.id===active)!;
 
   // N1_PROJECT_EDITOR_BRIDGE_V1 - preserve shared EditorState objects from N2/N3.
@@ -402,7 +389,7 @@ export default function EditorPage(){
     if(!projectReady || assetBusy || projectBusy) return;
     setVersionsOpen(true);setVersionsBusy(true);setVersionsError('');
     try {setVersions(await projectVersionsApi.list(projectId));}
-    catch(err) {console.error('Versions list failed',err);setVersionsError('Không tải được các phiên bản. Kiểm tra API /versions.');}
+    catch(err) {console.error('Versions list failed',err);setVersionsError('Không tải được mốc lưu. Vui lòng thử lại.');}
     finally {setVersionsBusy(false);}
   };
   const createVersion=async()=>{
@@ -420,12 +407,12 @@ export default function EditorPage(){
       await projectVersionsApi.create(projectId,versionLabel.trim().slice(0,150));
       setVersions(await projectVersionsApi.list(projectId));
       setVersionLabel('');setStatus('Đã tạo mốc phiên bản của Project.');
-    } catch(err) {console.error('Create version failed',err);setVersionsError('Chưa thể lưu phiên bản. Kiểm tra kết nối và thử nhấn Lưu Project.');}
+    } catch(err) {console.error('Create version failed',err);setVersionsError('Chưa thể lưu phiên bản. Kiểm tra kết nối rồi thử lưu lại.');}
     finally {setVersionsBusy(false);}
   };
   const restoreVersion=async(v:ProjectVersion)=>{
     if(versionsBusy || projectBusy || assetBusy) return;
-    if(!window.confirm(`Khôi phục phiên bản "${v.label||'Không đặt tên'}"?\n\nTrạng thái hiện tại sẽ được N3 lưu thành một mốc an toàn trước khi khôi phục. Các chỉnh sửa chưa được lưu có thể mất.`))return;
+    if(!window.confirm(`Khôi phục phiên bản "${v.label||'Không đặt tên'}"?\n\nTrạng thái đã lưu hiện tại sẽ được giữ thành một mốc an toàn trước khi khôi phục. Các chỉnh sửa chưa được lưu có thể mất.`))return;
     setVersionsBusy(true);setVersionsError('');
     try {
       // Drain any in-flight autosave before restoring server state.
@@ -521,10 +508,6 @@ export default function EditorPage(){
     }catch(err){layersBridgeRef.current.resume();setAutosaveReady(true);setStatus(err instanceof Error?err.message:'Không thể áp dụng kết quả N4');throw err}
   };
 
-  const saveTemporary=()=>{
-    try{sessionStorage.setItem('lumina-editor-settings',JSON.stringify({edits, fileName, savedAt:new Date().toISOString()}));setStatus('Đã lưu tạm thiết lập chỉnh sửa trong phiên này; ảnh gốc chưa được lưu');}
-    catch{setStatus('Không thể lưu tạm trong trình duyệt');}
-  };
   const exportImage=()=>{
     if(!image){setStatus('Hãy chọn ảnh trước khi xuất');return;}
     setBusy(true);
@@ -570,24 +553,29 @@ export default function EditorPage(){
     <aside className={`lv3-rail ${sidebarOpen?'':'lv3-rail-small'}`} aria-label="Các nhóm công cụ">
       <button className="lv3-rail-brand" title="Lumina Studio" onClick={()=>navigate('/')}><Sparkles size={26}/>{sidebarOpen&&<strong>LUMINA <small>STUDIO</small></strong>}</button>
       <button className="lv3-rail-collapse" onClick={()=>setSidebarOpen(v=>!v)} title={sidebarOpen?'Thu gọn':'Mở rộng'} aria-label={sidebarOpen?'Thu gọn thanh công cụ':'Mở rộng thanh công cụ'}>{sidebarOpen?<ChevronLeft size={18}/>:<ChevronRight size={18}/>}</button>
-      <nav className="lv3-rail-scroll">{categories.map(c=>{const Icon=c.icon;return <button type="button" key={c.id} className={`lv3-rail-item ${active===c.id?'active':''}`} title={c.label} aria-label={c.label} onClick={()=>{setActive(c.id);setSelected(c.children[0]?.id||'');}}><Icon size={21}/>{sidebarOpen&&<span>{c.label}</span>}{active===c.id&&sidebarOpen&&<ChevronRight size={15} className="lv3-end"/>}</button>})}</nav>
-      <div className="lv3-rail-bottom"><span title="Bản MVP"><CircleHelp size={17}/>{sidebarOpen&&'Hướng dẫn'}</span></div>
+      <nav className="lv3-rail-scroll">{categories.map(c=>{const Icon=c.icon;return <button type="button" key={c.id} className={`lv3-rail-item ${active===c.id?'active':''}`} title={c.label} aria-label={c.label} aria-pressed={active===c.id} onClick={()=>{setActive(c.id);setSelected(c.children[0]?.id||'');setToolboxCollapsed(false);if(window.innerWidth<=760)setLayersOpen(false);}}><Icon size={21}/>{sidebarOpen&&<span>{c.label}</span>}{active===c.id&&sidebarOpen&&<ChevronRight size={15} className="lv3-end"/>}</button>})}</nav>
+      <div className="lv3-rail-bottom"><span><Sparkles size={17}/>{sidebarOpen&&'Không gian của bạn'}</span></div>
     </aside>
     <div className="lv3-main">
       <header className="lv3-topbar">
-        <div className="lv3-top-left"><button className="lv3-icon-btn" title="Quay về thư viện" onClick={()=>navigate('/projects')}><ArrowLeft size={18}/></button><div className="lv3-project"><strong>{projectName}</strong><small>{fileName}</small></div><span className="lv3-draft-tag">Bản nháp</span></div>
-        <div className="lv3-top-actions"><button type="button" onClick={()=>void openVersions()} disabled={!projectReady||projectBusy||assetBusy} title="Mốc phiên bản Project"><History size={18}/><span>Phiên bản</span></button><button onClick={undo} disabled={!past.length&&!layerCanUndo} title="Hoàn tác"><Undo2 size={18}/><span>Hoàn tác</span></button><button onClick={redo} disabled={!future.length&&!layerCanRedo} title="Làm lại"><Redo2 size={18}/><span>Làm lại</span></button><span className="lv3-split"/><button onClick={saveTemporary} title="Lưu tạm thiết lập phiên làm việc"><Save size={18}/><span>Lưu tạm</span></button><button onClick={()=>void saveToProject()} disabled={!projectReady||projectBusy||assetBusy} title="Lưu thông số Editor vào MySQL"><Cloud size={18}/><span>{projectBusy?'Đang lưu...':'Lưu Project'}</span></button><span title="Tự lưu sau 1,8 giây không thao tác" aria-live="polite" style={{fontSize:12,whiteSpace:'nowrap',color:savePhase==='error'?'#ba314e':'#796c95'}}>{savePhase==='pending'?'Chờ tự lưu…':savePhase==='saving'?'Đang lưu…':savePhase==='saved'?'Đã lưu ✓':savePhase==='error'?'Lưu lỗi!':'Tự lưu bật'}</span><button className="lv3-purple-button" onClick={()=>{if(projectReady)setExportCommand(v=>v+1);else exportImage();}} disabled={!image||isBusy}><Download size={18}/>Xuất ảnh</button></div>
+        <div className="lv3-top-left">
+          <button className="lv3-icon-btn" aria-label="Về dự án" title="Về dự án" onClick={()=>navigate('/projects')}><ArrowLeft size={18}/></button>
+          <div className="lv3-project"><strong title={projectName}>{projectName}</strong><small>{fileName}</small></div>
+          <button className="studio-checkpoints" onClick={()=>void openVersions()} disabled={!projectReady||projectBusy||assetBusy} title="Tạo và khôi phục mốc lưu"><History size={16}/><span>Mốc lưu</span></button>
+        </div>
+        <div className="lv3-top-actions">
+          <button onClick={undo} disabled={!past.length&&!layerCanUndo} aria-label="Hoàn tác" title="Hoàn tác"><Undo2 size={18}/></button>
+          <button onClick={redo} disabled={!future.length&&!layerCanRedo} aria-label="Làm lại" title="Làm lại"><Redo2 size={18}/></button>
+          <span className="lv3-split"/>
+          <button className="studio-save-state" onClick={()=>void saveToProject()} disabled={!projectReady||projectBusy||assetBusy} title="Tự động lưu thay đổi. Bấm để lưu ngay." aria-live="polite"><Cloud size={16}/><span>{savePhase==='error'?'Lưu lỗi · Thử lại':projectBusy||savePhase==='saving'?'Đang lưu…':savePhase==='pending'?'Chờ lưu…':savePhase==='saved'?'Đã lưu':'Tự động lưu'}</span></button>
+          <button className="lv3-purple-button" onClick={()=>{if(projectReady)setExportCommand(v=>v+1);else exportImage();}} disabled={!image||isBusy}><Download size={17}/>Xuất ảnh</button>
+        </div>
       </header>
       <div className="lv3-body">
         <section className={`lv3-toolbox ${toolboxCollapsed?'lv3-toolbox-collapsed':''}`} aria-label={`Công cụ ${currentCategory.label}`}>
-          <div className="lv3-toolbox-title"><div><small>CÔNG CỤ</small><h2>{currentCategory.label}</h2></div><button className="lv3-icon-btn" title={toolboxCollapsed?"Mở bảng công cụ":"Thu gọn bảng công cụ"} onClick={()=>setToolboxCollapsed(v=>!v)}><ChevronLeft size={18}/></button></div>
-          {!toolboxCollapsed&&<button type="button" className="v46-background-quick-button" disabled={!projectReady||assetBusy}
-            onClick={()=>{setActive('background');setSelected('bg-image');layersBridgeRef.current.pickBackground();}}
-            title="Chọn ảnh nền mới từ máy để ghép phía sau chủ thể">
-            <ImagePlus size={17}/> <span>{backgroundSelection.type==='image'?'Đổi ảnh nền đang dùng':'Thay nền bằng ảnh'}</span><ChevronRight size={15}/>
-          </button>}
+          <div className="lv3-toolbox-title"><div><small>CÔNG CỤ</small><h2>{currentCategory.label}</h2></div><button className="lv3-icon-btn" title={toolboxCollapsed?"Mở bảng công cụ":"Thu gọn bảng công cụ"} aria-label={toolboxCollapsed?"Mở bảng công cụ":"Đóng bảng công cụ"} onClick={()=>setToolboxCollapsed(v=>!v)}>{toolboxCollapsed?<ChevronRight size={18}/>:<ChevronLeft size={18}/>}</button></div>
           <div className="lv3-tool-grid" style={{display:active==='filters'||active==='adjust'||active==='template'?'none':undefined}}>{currentCategory.children.map(t=>{const Icon=t.icon||WandSparkles;return <button key={t.id} className={`lv3-tool-item ${selected===t.id?'selected':''}`} onClick={()=>handleTool(t.id)} title={t.label}><span className="lv3-tool-symbol"><Icon size={21}/></span><span>{t.label}</span>{t.status==='soon'&&<small>SAU</small>}</button>})}</div>
-          {active==='edit'&&<div className="lv3-settings"><div className="lv3-heading"><Crop size={17}/> Cắt / Tỷ lệ khung hình</div><div className="lv3-ratios">{['Tự do','1:1','1:2','2:3','3:4','4:3','9:16','16:9'].map(r=><button key={r} className={edits.ratio===r?'chosen':''} onClick={()=>mutate({ratio:r})}>{r}</button>)}</div><small>Ảnh thật là khung cắt. Tỷ lệ mới cắt từ tâm ảnh, không tạo canvas trắng hay nền phụ. PNG giữ pixel gốc tương ứng vùng cắt.</small>
+          {active==='edit'&&<div className="lv3-settings"><div className="lv3-heading"><Crop size={17}/> Cắt / Tỷ lệ khung hình</div><div className="lv3-ratios">{['Tự do','1:1','1:2','2:3','3:4','4:3','9:16','16:9'].map(r=><button key={r} className={edits.ratio===r?'chosen':''} onClick={()=>mutate({ratio:r})}>{r}</button>)}</div><small>Chọn tỷ lệ để cắt từ tâm ảnh. Bạn có thể hoàn tác bất cứ lúc nào.</small>
             {selectedImageLayer&&<div className="v44-image-inspector">
               <h3>Ảnh đang chọn</h3>
               <label>Tên lớp <input type="text" maxLength={90} disabled={selectedImageLayer.locked} value={selectedImageLayer.name} onChange={ev=>editImageLayer({name:ev.target.value})}/></label>
@@ -596,7 +584,7 @@ export default function EditorPage(){
               <p className="v44-empty-hint">Ảnh chính luôn phủ đúng khung cắt; không thay đổi kích thước canvas riêng.</p>}
             </div>}
           </div>}
-          {active==='background'&&<div className="lv3-settings v44-background-tools v46-background-panel">
+          {active==='background'&&!N4_TOOLS[selected]&&<div className="lv3-settings v44-background-tools v46-background-panel">
             <div className="lv3-heading"><ImageIcon size={17}/> Thay nền ảnh</div>
             <p className="v44-hint">Chọn ảnh nền từ máy. Ảnh nền sẽ nằm <b>phía sau chủ thể</b>, được lưu cùng Project và tham gia bộ lọc khi xuất ảnh.</p>
             <button type="button" className="v46-background-primary" disabled={!projectReady||assetBusy} onClick={()=>layersBridgeRef.current.pickBackground()}>
@@ -606,8 +594,8 @@ export default function EditorPage(){
               <img src={backgroundSelection.url} alt="Xem trước nền hiện tại"/>
               <span><strong>Đã chọn nền ảnh</strong><small>Đang nằm dưới ảnh chính, có thể đổi bất cứ lúc nào</small></span>
             </div>}
-            <p className="v46-background-help">Nếu đã chọn nền mà <b>không thấy thay đổi</b>, ảnh chính đang che kín nền. Hãy vào <b>Xóa → Xóa nền AI N4</b>, chờ hoàn tất rồi bấm <b>Áp dụng kết quả</b>.</p>
-            <button type="button" className="v46-remove-bg-link" onClick={()=>{setActive('remove');setSelected('n4-removeBg');}}>Mở công cụ Xóa nền AI N4 <ChevronRight size={15}/></button>
+            <p className="v46-background-help">Nếu đã chọn nền mà <b>không thấy thay đổi</b>, ảnh chính đang che kín nền. Hãy vào <b>Xóa & thay nền → Xóa nền AI</b>, chờ hoàn tất rồi bấm <b>Áp dụng kết quả</b>.</p>
+            <button type="button" className="v46-remove-bg-link" onClick={()=>{setActive('background');setSelected('n4-removeBg');}}>Xóa nền bằng AI <ChevronRight size={15}/></button>
             <div className="v46-background-variants">
               <button type="button" className={backgroundSelection.type==='transparent'?'chosen':''} onClick={()=>setBackgroundCommand({seq:Date.now()+Math.random(),type:'transparent'})}>Trong suốt</button>
               <button type="button" className={backgroundSelection.type==='color'?'chosen':''} onClick={()=>setBackgroundCommand({seq:Date.now()+Math.random(),type:'color'})}>Nền màu</button>
@@ -618,16 +606,16 @@ export default function EditorPage(){
           {active==='template'&&<div className="n1-template-grid">{FRAME_PRESETS.map(({id,name})=><button key={id} onClick={()=>handleTool('frame-'+id)}><span className={'n1-template-preview n1-frame-'+id}><span/></span><strong>{name}</strong></button>)}</div>}
           {active==='filters'&&<div className="v43-filter-sections"><p className="v45-mode-hint"><b>Bộ lọc toàn bố cục</b>: ảnh chính, ảnh chèn, nền, chữ, sticker và khung được xem như một hình duy nhất khi lọc/xuất. Layer vẫn chỉnh được ở bên phải.</p>{[...new Set(presets.map(p=>p.group))].map(group=><section key={group}><h3>{group}</h3><div className="lv3-filters-grid">{presets.filter(p=>p.group===group).map(p=><button key={p.id} onClick={()=>handleTool(p.id)} className={edits.preset===p.id?'chosen':''}><span className="lv3-filter-thumb">{image?<img src={image} alt="" style={{filter:p.filter}}/>:<Palette size={30}/>}</span><span>{p.name}</span></button>)}</div></section>)}</div>}
           {N4_TOOLS[selected] && <LocalAiPanel key={selected} operation={N4_TOOLS[selected]} projectId={projectId} assetId={activeAssetId} sourceUrl={image} disabled={!projectReady||assetBusy||projectBusy||!autosaveReady||!!(image?.startsWith('blob:'))} onApply={applyLocalAi}/>}
-          {active==='ai'&&<div className="lv3-ai-box"><strong><Sparkles size={17}/> Lệnh chỉnh ảnh thông minh</strong>
+          {active==='ai'&&selected==='prompt'&&<div className="lv3-ai-box"><strong><Sparkles size={17}/> Lệnh chỉnh ảnh thông minh</strong>
           <p> Mô tả những thay đổi bạn muốn thực hiện.
               AI sẽ hỗ trợ chỉnh sửa ảnh theo yêu cầu.</p>
             <button type="button" disabled={!image} onClick={()=>setGeminiOpen(true)}><WandSparkles size={17}/> Nhập câu lệnh</button></div>}
-          {active==='beauty'&&<p className="lv3-soon-note">Các công cụ làm đẹp sẽ được Thắng (N2) tích hợp tại đây, các mô hình AI xử lý qua Backend.</p>}
+
           {active === 'design' && selected === 'text' && (
             <div className="lv3-settings v44-text-tools">
               <div className="lv3-heading"><Type size={17}/> Văn bản</div>
               <p className="v44-hint">Chọn một mẫu kiểu chữ trước khi thêm. Khi đã chọn lớp chữ, bấm mẫu sẽ <b>đổi font cho chính lớp đó</b>, không tạo chữ mới.</p>
-              <button type="button" className="v42-add-text" onClick={()=>{setCreativeCommand({seq:Date.now()+Math.random(),kind:'text',fontFamily:selectedCreativeLayer?.kind==='text'?selectedCreativeLayer.fontFamily:newTextFont,value:'Nhấp đúp để nhập chữ'});setLayersOpen(true);}}>+ Thêm chữ mới</button>
+              <button type="button" className="v42-add-text" onClick={()=>{setCreativeCommand({seq:Date.now()+Math.random(),kind:'text',fontFamily:selectedCreativeLayer?.kind==='text'?selectedCreativeLayer.fontFamily:newTextFont,value:'Nhấp đúp để nhập chữ'});if(window.innerWidth>760)setLayersOpen(true);}}>+ Thêm chữ mới</button>
               {selectedCreativeLayer?.kind==='text'?<>
                 <div className="v44-inspector-head"><strong>Đang chỉnh chữ đã chọn</strong><small>{selectedCreativeLayer.locked?'Đã khóa — mở khóa trong Layers':'Sửa ở đây hoặc nhấp đúp lên chữ'}</small></div>
                 <label className="v44-input-label">Nội dung
@@ -649,7 +637,7 @@ export default function EditorPage(){
                 <label>Góc xoay <b>{selectedCreativeLayer.rotation}°</b><input type="range" min="-180" max="180" value={selectedCreativeLayer.rotation} disabled={selectedCreativeLayer.locked} onChange={ev=>editCreative({rotation:Number(ev.target.value)})}/></label>
                 <label>Độ mờ <b>{selectedCreativeLayer.opacity}%</b><input type="range" min="0" max="100" value={selectedCreativeLayer.opacity} disabled={selectedCreativeLayer.locked} onChange={ev=>editCreative({opacity:Number(ev.target.value)})}/></label>
               </div>}
-              <p className="v44-hint">Bên phải chỉ còn danh sách Layers: chọn, ẩn/hiện, khóa, đổi thứ tự và xóa lớp.</p>
+              <p className="v44-hint">Mở “Các lớp” để sắp xếp, ẩn hoặc khóa đối tượng.</p>
             </div>
           )}
 
@@ -675,7 +663,7 @@ export default function EditorPage(){
 
                   setActiveObjectId(id);
                   setCreativeCommand({seq:Date.now()+Math.random(),kind:'shape',value:shape});
-                  setLayersOpen(true);
+                  if(window.innerWidth>760)setLayersOpen(true);
                   setStatus('Đã thêm hình khối. Có thể kéo, đổi màu và kích thước trên canvas.');
                 }}
               />
@@ -706,7 +694,7 @@ export default function EditorPage(){
 
                   setActiveObjectId(id);
                   setCreativeCommand({seq:Date.now()+Math.random(),kind:'sticker',value:sticker.emoji});
-                  setLayersOpen(true);
+                  if(window.innerWidth>760)setLayersOpen(true);
                   setStatus('Đã thêm sticker. Có thể kéo, thu phóng và xóa như một layer.');
                 }}
               />
@@ -722,10 +710,10 @@ export default function EditorPage(){
               <label>Góc xoay <b>{selectedCreativeLayer.rotation}°</b><input type="range" min="-180" max="180" value={selectedCreativeLayer.rotation} disabled={selectedCreativeLayer.locked} onChange={ev=>editCreative({rotation:Number(ev.target.value)})}/></label>
               <label>Độ mờ <b>{selectedCreativeLayer.opacity}%</b><input type="range" min="0" max="100" value={selectedCreativeLayer.opacity} disabled={selectedCreativeLayer.locked} onChange={ev=>editCreative({opacity:Number(ev.target.value)})}/></label>
             </div>)}
-          <div className="lv3-toolbox-footer"><CircleHelp size={16}/> Công cụ có nhãn SAU chưa thực thi.</div>
+          <div className="lv3-toolbox-footer"><CircleHelp size={16}/> Chọn một lớp ảnh để chỉnh sửa.</div>
         </section>
         <section className="lv3-center">
-          <div className="lv3-canvas-toolbar"><div className="lv3-toolbar-label"><Move size={16}/> Không gian chỉnh sửa</div><div className="lv3-toolbar-tools"><button type="button" onClick={()=>setLayersOpen(v=>!v)}><Layers3 size={16}/>{layersOpen?'Ẩn Layers':'Hiện Layers'}</button><button onClick={()=>inputRef.current?.click()}><FolderOpen size={16}/> Mở ảnh</button></div></div>
+          <div className="lv3-canvas-toolbar"><div className="lv3-toolbar-label"><Move size={16}/> Không gian chỉnh sửa</div><div className="lv3-toolbar-tools"><button type="button" onClick={()=>{setLayersOpen(v=>!v);if(window.innerWidth<=760)setToolboxCollapsed(true);}}><Layers3 size={16}/>{layersOpen?'Ẩn lớp':'Các lớp'}</button><button onClick={()=>inputRef.current?.click()}><FolderOpen size={16}/> Mở ảnh</button></div></div>
           <div className="lv3-canvas-space n1-with-layers">
             {projectReady&&<LayersWorkspace projectId={projectId} ready={projectReady} originalAssetId={activeAssetId} originalUrl={image}
               originalName={fileName} canvasWidth={canvasSize.width} canvasHeight={canvasSize.height}
@@ -814,12 +802,12 @@ export default function EditorPage(){
       </div>
     </div>
     {versionsOpen&&<div className="n1-versions-overlay" onMouseDown={e=>{if(e.target===e.currentTarget&&!versionsBusy)setVersionsOpen(false)}}>
-      <section className="n1-versions-panel" role="dialog" aria-modal="true" aria-label="Phiên bản Project">
-        <header className="n1-versions-head"><div><small>HISTORY / PROJECT</small><h2>Phiên bản của {projectName}</h2></div><button type="button" aria-label="Đóng" disabled={versionsBusy} onClick={()=>setVersionsOpen(false)}>✕</button></header>
-        <p className="n1-versions-hint">Tạo mốc lưu trước khi chỉnh sửa lớn. Khôi phục sẽ tải lại Editor với trạng thái đã chọn.</p>
+      <section className="n1-versions-panel" role="dialog" aria-modal="true" aria-label="Mốc lưu dự án">
+        <header className="n1-versions-head"><div><small>LỊCH SỬ DỰ ÁN</small><h2>Mốc lưu của {projectName}</h2></div><button type="button" aria-label="Đóng" disabled={versionsBusy} onClick={()=>setVersionsOpen(false)}>✕</button></header>
+        <p className="n1-versions-hint">Tự động lưu giữ công việc hiện tại. Tạo mốc để giữ riêng một trạng thái và quay lại khi cần.</p>
         <div className="n1-versions-create"><input aria-label="Nhãn phiên bản" maxLength={150} value={versionLabel} placeholder="Ví dụ: Trước khi chỉnh màu" onChange={e=>setVersionLabel(e.target.value)} disabled={versionsBusy}/><button type="button" onClick={()=>void createVersion()} disabled={versionsBusy||assetBusy||projectBusy}><BookmarkPlus size={16}/> Tạo mốc</button></div>
         {versionsError&&<p role="alert" className="n1-versions-error">{versionsError}</p>}
-        <div className="n1-versions-list">{versionsBusy&&versions.length===0?<p>Đang tải phiên bản…</p>:versions.length===0?<p>Chưa có phiên bản nào. Hãy tạo mốc lưu đầu tiên.</p>:versions.map(v=><div className="n1-versions-item" key={v.versionId}><div><strong>{v.label||`Phiên bản #${v.versionId}`}</strong><small>{new Date(v.createdAt).toLocaleString('vi-VN')}</small></div><button type="button" disabled={versionsBusy||assetBusy||projectBusy} onClick={()=>void restoreVersion(v)}>Khôi phục</button></div>)}</div>
+        <div className="n1-versions-list">{versionsBusy&&versions.length===0?<p>Đang tải phiên bản…</p>:versions.length===0?<p>Chưa có mốc lưu. Đặt tên và tạo mốc đầu tiên để giữ lại trạng thái bạn thích.</p>:versions.map(v=><div className="n1-versions-item" key={v.versionId}><div><strong>{v.label||`Mốc #${v.versionId}`}</strong><small>{new Date(v.createdAt).toLocaleString('vi-VN')}</small></div><button type="button" disabled={versionsBusy||assetBusy||projectBusy} onClick={()=>void restoreVersion(v)}>Khôi phục</button></div>)}</div>
       </section>
     </div>}
     {geminiOpen&&image&&<GeminiChat projectId={projectId} originalPreview={image} createSource={currentImageForGemini}

@@ -276,6 +276,9 @@ def _to_pixel_coords(coords: np.ndarray, width: int, height: int) -> np.ndarray:
 
 def generate_mask(image: Image.Image, args: dict) -> Image.Image:
     """Compute a binary mask from normalized point, brush, lasso and box prompts."""
+    from processors import ritm_bridge
+    if ritm_bridge.want_ritm(args):
+        return ritm_bridge.generate_mask(image, args)
     coords, labels, box = _build_prompt_bundle(args)
     rgb = np.asarray(image.convert("RGB"))
 
@@ -314,6 +317,9 @@ def generate_mask(image: Image.Image, args: dict) -> Image.Image:
 def run(image: Image.Image, args: dict) -> Image.Image:
     """Return a selection mask or cut-out with original canvas dimensions."""
     selection = refine(generate_mask(image, args), args)
+    from processors import ritm_bridge
+    if ritm_bridge.want_ritm(args):
+        selection = ritm_bridge.apply_corrections(selection, args)
     return apply_alpha(
         image,
         selection,
@@ -322,3 +328,5 @@ def run(image: Image.Image, args: dict) -> Image.Image:
             "outputMode": args.get("outputMode", "MASK_ONLY"),
         },
     )
+
+# N4_RITM_BRUSH_FULL_INTEGRATION_V1
