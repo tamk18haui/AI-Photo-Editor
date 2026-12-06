@@ -11,7 +11,8 @@ export type FaceRegion =
 export type MakeupEffect =
   | 'LIPSTICK' | 'LIP_GLOSS' | 'EYESHADOW' | 'EYELINER'
   | 'EYEBROW_COLOR' | 'BLUSH' | 'FOUNDATION' | 'SKIN_SMOOTH'
-  | 'HAIR_COLOR' | 'TEETH_WHITEN' | 'EYE_COLOR' | 'FACE_RELIGHT';
+  | 'HAIR_COLOR' | 'TEETH_WHITEN' | 'EYE_COLOR' | 'FACE_RELIGHT'
+  | 'LIP_MATTE' | 'CONTOUR' | 'HIGHLIGHT' | 'UNDER_EYE_BRIGHTEN';
 export type BlendMode = 'NORMAL' | 'MULTIPLY' | 'OVERLAY' | 'SOFT_LIGHT' | 'SCREEN';
 export type AiJobStatus = 'QUEUED' | 'RUNNING' | 'COMPLETED' | 'FAILED' | 'CANCELLED';
 

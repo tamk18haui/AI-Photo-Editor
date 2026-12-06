@@ -18,6 +18,8 @@ import {
 import GeminiChat from '../features/gemini/GeminiFullChat';
 import type { Step } from '../features/gemini/geminiJobsApi';
 import LocalAiPanel from '../features/localai/LocalAiPanel';
+import N4CreativePanel from '../features/localai/N4CreativePanel';
+import MakeupLivePanel from '../features/localai/MakeupLivePanel';
 import LayersWorkspace, { readComposition, TEXT_FONT_STYLES } from '../layouts/LayersWorkspace';
 import type { N5LayerBridge } from '../layouts/LayersWorkspace';
 import { localAiApi } from '../services/localAiApi';
@@ -53,7 +55,9 @@ const categories: CategoryItem[] = [
     {id:'prompt',label:'Chỉnh bằng câu lệnh',icon:WandSparkles},
     {id:'n4-enhance',label:'Tăng chất lượng',icon:Sparkles},
     {id:'n4-upscale2',label:'Phóng lớn 2×',icon:Sparkles},{id:'n4-upscale4',label:'Phóng lớn 4×',icon:Sparkles},
-    {id:'n4-denoise',label:'Khử nhiễu',icon:WandSparkles},{id:'n4-faceRestore',label:'Phục hồi mặt',icon:WandSparkles}] },
+    {id:'n4-denoise',label:'Khử nhiễu',icon:WandSparkles},{id:'n4-faceRestore',label:'Phục hồi mặt',icon:WandSparkles},
+    {id:'n4-makeup',label:'Makeup',icon:Palette},
+    {id:'n4-removeObject',label:'Xóa vật thể',icon:WandSparkles}] },
 ];
 
 // Only verified N4 endpoints are directly selectable here. Mask-dependent operations remain pending N2 canvas integration.
@@ -91,6 +95,7 @@ export default function EditorPage(){
   const [sidebarOpen,setSidebarOpen]=useState(true);
   const [active,setActive]=useState<Category>('edit');
   const [selected,setSelected]=useState('crop');
+  const [makeupPreview,setMakeupPreview]=useState<{assetId:number;url:string}|null>(null);
   const [image,setImage]=useState<string|null>(null);
   const [layersOpen,setLayersOpen]=useState(()=>window.innerWidth>1100);
   const [layerCommand,setLayerCommand]=useState<{seq:number;patch:Partial<Edits>}|null>(null);
@@ -528,6 +533,7 @@ export default function EditorPage(){
     if(id==='add-image'){layersBridgeRef.current.pickImage();setStatus('Chọn ảnh để chèn lên ảnh chính. Các ảnh vẫn là layer chỉnh được.');return;}
     if(id==='bg-color'||id==='bg-image'||id==='bg-transparent'){if(id==='bg-image')layersBridgeRef.current.pickBackground();else setBackgroundCommand({seq:Date.now()+Math.random(),type:id==='bg-color'?'color':'transparent'});return;}
     if(id.startsWith('frame-')){setFrameCommand({seq:Date.now()+Math.random(),frame:id.slice(6)});return;}
+    if(id==='n4-makeup'||id==='n4-removeObject')return;
     if(N4_TOOLS[id])return;
     if(id==='prompt'){if(image)setGeminiOpen(true);else setStatus('Hãy mở một ảnh trước khi dùng Gemini');return;}
     if(id==='rotate')mutate({rotation:(edits.rotation+90)%360});
@@ -568,7 +574,7 @@ export default function EditorPage(){
           <button onClick={redo} disabled={!future.length&&!layerCanRedo} aria-label="Làm lại" title="Làm lại"><Redo2 size={18}/></button>
           <span className="lv3-split"/>
           <button className="studio-save-state" onClick={()=>void saveToProject()} disabled={!projectReady||projectBusy||assetBusy} title="Tự động lưu thay đổi. Bấm để lưu ngay." aria-live="polite"><Cloud size={16}/><span>{savePhase==='error'?'Lưu lỗi · Thử lại':projectBusy||savePhase==='saving'?'Đang lưu…':savePhase==='pending'?'Chờ lưu…':savePhase==='saved'?'Đã lưu':'Tự động lưu'}</span></button>
-          <button className="lv3-purple-button" onClick={()=>{if(projectReady)setExportCommand(v=>v+1);else exportImage();}} disabled={!image||isBusy}><Download size={17}/>Xuất ảnh</button>
+          <button className="lv3-purple-button" onClick={()=>{if(projectReady)setExportCommand(v=>v+1);else exportImage();}} disabled={!image||isBusy||selected==='n4-makeup'} title={selected==='n4-makeup'?'Áp dụng makeup hoặc rời công cụ trước khi xuất ảnh':undefined}><Download size={17}/>Xuất ảnh</button>
         </div>
       </header>
       <div className="lv3-body">
@@ -605,6 +611,8 @@ export default function EditorPage(){
           {active==='adjust'&&<div className="lv3-settings"><div className="lv3-heading"><SlidersHorizontal size={17}/> Điều chỉnh ảnh đang chọn</div><button className="n1-reset-adjust" type="button" onClick={()=>mutate({brightness:100,contrast:100,saturation:100,lux:100,blur:0,temperature:0,highlights:100})}>Đặt lại thông số</button>{slider('Độ sáng','brightness',0,200)}{slider('Tương phản','contrast',0,200)}{slider('Bão hòa','saturation',0,200)}{slider('Lux','lux',0,200)}{slider('Nhiệt độ màu','temperature',-100,100,'°')}{slider('Độ chói','highlights',0,200)}{slider('Làm mờ','blur',0,20,'px')}<div className="n1-adjust-actions"><button onClick={()=>handleTool('auto')}>Tự động</button><button onClick={()=>handleTool('n4-enhance')}>AI tăng chất lượng</button></div></div>}
           {active==='template'&&<div className="n1-template-grid">{FRAME_PRESETS.map(({id,name})=><button key={id} onClick={()=>handleTool('frame-'+id)}><span className={'n1-template-preview n1-frame-'+id}><span/></span><strong>{name}</strong></button>)}</div>}
           {active==='filters'&&<div className="v43-filter-sections"><p className="v45-mode-hint"><b>Bộ lọc toàn bố cục</b>: ảnh chính, ảnh chèn, nền, chữ, sticker và khung được xem như một hình duy nhất khi lọc/xuất. Layer vẫn chỉnh được ở bên phải.</p>{[...new Set(presets.map(p=>p.group))].map(group=><section key={group}><h3>{group}</h3><div className="lv3-filters-grid">{presets.filter(p=>p.group===group).map(p=><button key={p.id} onClick={()=>handleTool(p.id)} className={edits.preset===p.id?'chosen':''}><span className="lv3-filter-thumb">{image?<img src={image} alt="" style={{filter:p.filter}}/>:<Palette size={30}/>}</span><span>{p.name}</span></button>)}</div></section>)}</div>}
+          {selected==='n4-removeObject' && <N4CreativePanel key={`${projectId}-${selected}-${activeAssetId}`} mode='remove' projectId={projectId} assetId={activeAssetId} sourceUrl={image} disabled={!projectReady||assetBusy||projectBusy||!autosaveReady||!!(image?.startsWith('blob:'))} onApply={applyLocalAi}/>}
+          {selected==='n4-makeup' && (activeAssetId&&image&&!image.startsWith('blob:')?<MakeupLivePanel key={`${projectId}-${activeAssetId}`} projectId={projectId} assetId={activeAssetId} sourceUrl={image} disabled={!projectReady||assetBusy||projectBusy||!autosaveReady} onPreview={setMakeupPreview} onApply={applyLocalAi}/>:<p className="n4c-entry">Hãy chọn ảnh đã lưu trong dự án.</p>)}
           {N4_TOOLS[selected] && <LocalAiPanel key={selected} operation={N4_TOOLS[selected]} projectId={projectId} assetId={activeAssetId} sourceUrl={image} disabled={!projectReady||assetBusy||projectBusy||!autosaveReady||!!(image?.startsWith('blob:'))} onApply={applyLocalAi}/>}
           {active==='ai'&&selected==='prompt'&&<div className="lv3-ai-box"><strong><Sparkles size={17}/> Lệnh chỉnh ảnh thông minh</strong>
           <p> Mô tả những thay đổi bạn muốn thực hiện.
@@ -716,7 +724,7 @@ export default function EditorPage(){
           <div className="lv3-canvas-toolbar"><div className="lv3-toolbar-label"><Move size={16}/> Không gian chỉnh sửa</div><div className="lv3-toolbar-tools"><button type="button" onClick={()=>{setLayersOpen(v=>!v);if(window.innerWidth<=760)setToolboxCollapsed(true);}}><Layers3 size={16}/>{layersOpen?'Ẩn lớp':'Các lớp'}</button><button onClick={()=>inputRef.current?.click()}><FolderOpen size={16}/> Mở ảnh</button></div></div>
           <div className="lv3-canvas-space n1-with-layers">
             {projectReady&&<LayersWorkspace projectId={projectId} ready={projectReady} originalAssetId={activeAssetId} originalUrl={image}
-              originalName={fileName} canvasWidth={canvasSize.width} canvasHeight={canvasSize.height}
+              originalName={fileName} makeupPreview={selected==='n4-makeup'&&makeupPreview?.assetId===activeAssetId?makeupPreview:null} canvasWidth={canvasSize.width} canvasHeight={canvasSize.height}
               sourceDocument={projectState} active={true} panelOpen={layersOpen} onRequestOriginalImage={()=>inputRef.current?.click()} layerBridgeRef={layersBridgeRef} onZoomChange={next=>setEdits(v=>({...v,zoom:next}))} onStatus={setStatus} projectName={projectName} ratio={edits.ratio} zoom={edits.zoom} exportCommand={exportCommand} historyCommand={historyCommand} frameCommand={frameCommand} backgroundCommand={backgroundCommand} groupFilterCommand={groupFilterCommand} onHistoryAvailability={(canUndo,canRedo)=>{setLayerCanUndo(canUndo);setLayerCanRedo(canRedo);}}
               editCommand={layerCommand} creativeCommand={creativeCommand} creativeEditCommand={creativeEditCommand} imageLayerEditCommand={imageLayerEditCommand} onSelectCreativeLayer={handleCreativeSelection} onSelectImageLayer={handleImageLayerSelection} onSelectBackground={setBackgroundSelection} onSelectGroupFilter={filter=>setEdits(v=>v.preset===filter?v:{...v,preset:filter})}
               onSelectImageEdits={(v,asset)=>{setEdits(old=>({...old,...v} as Edits));if(asset){setActiveAssetId(asset.assetId);setImage(asset.url);setFileName(asset.name);}}}/>}

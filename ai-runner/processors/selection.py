@@ -1,4 +1,4 @@
-"""Smart Selection uses a single canonical SAM ViT-B model.
+"""Smart Selection uses MobileSAM TinyViT on CPU.
 
 Supported prompt styles:
 - points: legacy positive/negative click prompts
@@ -9,6 +9,7 @@ Supported prompt styles:
 All prompt coordinates are normalized in the range [0, 1].
 """
 from functools import lru_cache
+from hashlib import sha256
 from threading import Lock
 
 import numpy as np
@@ -25,24 +26,27 @@ _PREDICT_LOCK = Lock()
 
 @lru_cache(maxsize=1)
 def _sam_predictor():
-    """Cache the validated SAM encoder and predictor on CPU/CUDA."""
+    """Cache the validated MobileSAM encoder and predictor on CPU."""
     ckpt = required_path(
-        WEIGHTS / "sam" / "sam_vit_b_01ec64.pth",
-        "sam",
+        WEIGHTS / "mobilesam" / "mobile_sam.pt",
+        "mobilesam",
     )
     try:
-        from segment_anything import sam_model_registry, SamPredictor
-        from core.device import select_device
+        import torch
+        from mobile_sam import sam_model_registry, SamPredictor
 
-        model = sam_model_registry["vit_b"](checkpoint=str(ckpt))
-        model.to(device=select_device()).eval()
+        model = sam_model_registry["vit_t"](checkpoint=str(ckpt))
+        from core.hybrid_runtime import native_device, wrap_network, configure
+        configure()
+        model.to(device=native_device(), dtype=torch.float32).eval()
+        model.image_encoder = wrap_network(model.image_encoder, "mobilesam_encoder")
         return SamPredictor(model)
     except RunnerError:
         raise
     except Exception as exc:
         raise RunnerError(
             "MODEL_LOAD_FAILED",
-            "SAM dependency or checkpoint incompatible",
+            "MobileSAM dependency or checkpoint incompatible",
             503,
         ) from exc
 
@@ -151,8 +155,12 @@ def _sample_indices(length: int, limit: int) -> list[int]:
 
 
 def _limit_labeled_points(items: list[tuple[float, float, int]], limit: int) -> list[tuple[float, float, int]]:
+    if limit <= 0:
+        return []
     if len(items) <= limit:
         return items
+    if limit == 1:
+        return [next((item for item in items if item[2] == 1), items[0])]
     positives = [item for item in items if item[2] == 1]
     negatives = [item for item in items if item[2] == 0]
 
@@ -227,8 +235,7 @@ def _build_prompt_bundle(args: dict) -> tuple[np.ndarray | None, np.ndarray | No
     lasso = _polygon(args.get("lassoPolygon"), "lassoPolygon")
 
     positive_points = _brush_prompts(positive_brush, 1, MAX_MASK_POINTS)
-    remaining = max(0, MAX_MASK_POINTS - len(positive_points))
-    negative_points = _brush_prompts(negative_brush, 0, remaining)
+    negative_points = _brush_prompts(negative_brush, 0, MAX_MASK_POINTS)
 
     prompt_points = explicit_points + positive_points + negative_points + _lasso_seed_points(lasso)
     prompt_points = _limit_labeled_points(prompt_points, MAX_MASK_POINTS)
@@ -276,16 +283,23 @@ def _to_pixel_coords(coords: np.ndarray, width: int, height: int) -> np.ndarray:
 
 def generate_mask(image: Image.Image, args: dict) -> Image.Image:
     """Compute a binary mask from normalized point, brush, lasso and box prompts."""
-    from processors import ritm_bridge
-    if ritm_bridge.want_ritm(args):
-        return ritm_bridge.generate_mask(image, args)
+    # All click, box, lasso and brush prompts use the same CPU model.
+    # Accept legacy AUTO/SAM callers; never require the RITM worker.
+    engine = args.get("selectionEngine", "AUTO")
+    if not isinstance(engine, str) or engine.upper() not in {"AUTO", "SAM", "MOBILESAM", "MOBILE_SAM"}:
+        raise RunnerError("INVALID_PARAMS", "Use AUTO or MobileSAM selection; RITM is disabled", 422)
     coords, labels, box = _build_prompt_bundle(args)
     rgb = np.asarray(image.convert("RGB"))
+    # Single-entry embedding cache: exact decoded image bytes and geometry.
+    image_key = (rgb.shape, sha256(rgb.tobytes()).digest())
 
     with _PREDICT_LOCK:
         predictor = _sam_predictor()
         try:
-            predictor.set_image(rgb)
+            if getattr(predictor, "_lumina_image_key", None) != image_key:
+                predictor._lumina_image_key = None
+                predictor.set_image(rgb)
+                predictor._lumina_image_key = image_key
             point_coords = _to_pixel_coords(coords, image.width, image.height) if coords is not None else None
             box_prompt = None
             if box is not None:
@@ -307,7 +321,7 @@ def generate_mask(image: Image.Image, args: dict) -> Image.Image:
         except Exception as exc:
             raise RunnerError(
                 "AI_INFERENCE_FAILED",
-                "SAM selection failed",
+                "MobileSAM selection failed",
                 503,
             ) from exc
 
@@ -317,9 +331,6 @@ def generate_mask(image: Image.Image, args: dict) -> Image.Image:
 def run(image: Image.Image, args: dict) -> Image.Image:
     """Return a selection mask or cut-out with original canvas dimensions."""
     selection = refine(generate_mask(image, args), args)
-    from processors import ritm_bridge
-    if ritm_bridge.want_ritm(args):
-        selection = ritm_bridge.apply_corrections(selection, args)
     return apply_alpha(
         image,
         selection,
@@ -329,4 +340,4 @@ def run(image: Image.Image, args: dict) -> Image.Image:
         },
     )
 
-# N4_RITM_BRUSH_FULL_INTEGRATION_V1
+# N4_MOBILESAM_FP32_V4

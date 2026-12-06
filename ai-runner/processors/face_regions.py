@@ -178,6 +178,9 @@ def validate_regions(regions: list[str], *, allow_experimental: bool = False) ->
     return regions
 
 
+from core.hybrid_runtime import serialized
+
+@serialized("face")
 def generate(image: Image.Image, face_index: int, regions: list[str],
              output_mode: str = "REGION_MASK", *, allow_experimental: bool = False) -> tuple[dict, dict[str,bytes]]:
     """Return verified source-size grayscale masks, no makeup image changes."""

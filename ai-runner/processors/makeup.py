@@ -18,7 +18,8 @@ from core.errors import RunnerError
 from processors import face_regions
 
 EFFECT_REGION = {
-    "LIPSTICK": "LIPS", "LIP_GLOSS": "LIPS",
+    "LIPSTICK": "LIPS", "LIP_GLOSS": "LIPS", "LIP_MATTE": "LIPS",
+    "CONTOUR": "SKIN", "HIGHLIGHT": "SKIN", "UNDER_EYE_BRIGHTEN": "SKIN",
     "EYESHADOW": "EYELIDS", "EYELINER": "EYELIDS",
     "EYEBROW_COLOR": "EYEBROWS", "BLUSH": "CHEEKS",
     "FOUNDATION": "SKIN", "SKIN_SMOOTH": "SKIN",
@@ -28,7 +29,8 @@ EFFECT_REGION = {
 BLENDS = frozenset({"NORMAL", "MULTIPLY", "OVERLAY", "SOFT_LIGHT", "SCREEN"})
 COLOR_RE = re.compile(r"^#[0-9a-fA-F]{6}$")
 DEFAULT_COLORS = {
-    "LIPSTICK":"#BC3151", "LIP_GLOSS":"#D85A76", "EYESHADOW":"#A36B8A",
+    "LIPSTICK":"#BC3151", "LIP_GLOSS":"#D85A76", "LIP_MATTE":"#A65D65",
+    "CONTOUR":"#FFFFFF", "HIGHLIGHT":"#FFFFFF", "UNDER_EYE_BRIGHTEN":"#FFFFFF", "EYESHADOW":"#A36B8A",
     "EYELINER":"#241C23", "EYEBROW_COLOR":"#654431", "BLUSH":"#DB8588",
     "FOUNDATION":"#C89979", "SKIN_SMOOTH":"#FFFFFF", "HAIR_COLOR":"#794835",
     "TEETH_WHITEN":"#FFFFFF", "EYE_COLOR":"#487B9F", "FACE_RELIGHT":"#FFFFFF",
@@ -161,24 +163,7 @@ def _apply_one(rgb, mask, item):
 
 
 def run(image: Image.Image,args: dict) -> Image.Image:
-    face_index,effects=validate(args)
-    original=image.convert("RGBA")
-    regions=list(dict.fromkeys(e["region"] for e in effects if e["intensity"]>0))
-    if not regions: return original.copy()
-    manifest, png_masks=face_regions.generate(image,face_index,regions,allow_experimental=True)
-    if manifest["faceIndex"]!=face_index or (manifest["imageWidth"],manifest["imageHeight"])!=image.size:
-        raise RunnerError("MODEL_OUTPUT_INVALID", "Face masks did not match selected asset", 503)
-    masks={}
-    for region in regions:
-        raw=png_masks["regions/"+region+".png"]
-        with Image.open(BytesIO(raw)) as decoded:
-            if decoded.mode!="L" or decoded.size!=image.size:
-                raise RunnerError("MODEL_OUTPUT_INVALID","Face mask geometry invalid",503)
-            masks[region]=np.asarray(decoded).copy()
-    rgb=np.array(original.convert("RGB"))
-    for e in effects:
-        if e["intensity"]>0:
-            rgb=_apply_one(rgb,masks[e["region"]],e)
-    result=Image.fromarray(rgb,"RGB").convert("RGBA")
-    result.putalpha(original.getchannel("A"))
-    return result
+    # MAKEUP_PRO_V2: keep the original validation/API; replace the compositor.
+    from processors.makeup_pro import render
+    face_index, effects = validate(args)
+    return render(image, face_index, effects, live=args.get("_livePreview") is True and args.get("outputMode")=="PREVIEW")

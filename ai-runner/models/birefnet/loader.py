@@ -18,7 +18,7 @@ def load():
         model = AutoModelForImageSegmentation.from_pretrained(
             str(folder), local_files_only=True, trust_remote_code=True)
         device = select_device()
-        model.to(device).eval()
+        model.to(device=device, dtype=torch.float32).eval()
         return model, device
     except Exception as exc:
         raise RunnerError("MODEL_LOAD_FAILED", "BiRefNet checkpoint/config incompatible; see README", 503) from exc

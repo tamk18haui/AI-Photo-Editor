@@ -8,7 +8,8 @@ MODELS = {
     "realesrgan_x4_fast": "realesrgan/realesr-general-x4v3.pth",
     "birefnet": "birefnet/model.safetensors",
     "face_parsing": "face_parsing/resnet34.onnx",
-    "sam": "sam/sam_vit_b_01ec64.pth",
+    "sam": "sam/sam_vit_b_01ec64.pth",  # legacy rollback only
+    "mobilesam": "mobilesam/mobile_sam.pt",
     "gfpgan": "face/GFPGANv1.4.pth",
     "landmarker": "mediapipe/face_landmarker.task",
     "lama": "lama/big-lama.pt",

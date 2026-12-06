@@ -2,8 +2,6 @@
 
 def select_device() -> str:
     """Function: Return cuda if available, else cpu for all model adapters."""
-    try:
-        import torch
-        return "cuda" if torch.cuda.is_available() else "cpu"
-    except ImportError:
-        return "cpu"
+    from core.hybrid_runtime import native_device, configure
+    configure()
+    return native_device()

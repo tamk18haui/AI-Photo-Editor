@@ -69,6 +69,35 @@ public class FaceStudioService {
             raw.path("imageWidth").asInt(), raw.path("imageHeight").asInt());
     }
 
+    // MAKEUP_LIVE_V3: one bounded, short-lived source cache. Re-authorize on every call.
+    private record LiveSource(long projectId,long assetId,long expires,byte[] bytes) {}
+    private LiveSource liveSource;
+    private synchronized byte[] liveInput(long projectId,long assetId) {
+        var owned=assets.requireMine(projectId,assetId);
+        long now=System.nanoTime();
+        if (liveSource!=null && liveSource.projectId()==projectId && liveSource.assetId()==assetId && now-liveSource.expires()<0)
+            return liveSource.bytes();
+        liveSource=null;
+        byte[] input=cloudinary.download(owned);
+        if (input.length<=12*1024*1024)
+            liveSource=new LiveSource(projectId,assetId,now+90_000_000_000L,input);
+        return input;
+    }
+
+    public byte[] livePreview(MakeupController.MakeupRequest request) {
+        if (request.effects()==null || request.effects().isEmpty() || request.effects().size()>24 ||
+            request.effects().stream().anyMatch(e->e==null || !e.isObject()) ||
+            (request.sourceFaceMaskAssetIds()!=null && !request.sourceFaceMaskAssetIds().isEmpty()))
+            throw bad("INVALID_MAKEUP", "Invalid preview effects");
+        var params=mapper.createObjectNode();
+        params.put("faceIndex",request.faceIndex());
+        params.set("effects",mapper.valueToTree(request.effects()));
+        params.put("outputMode","PREVIEW");
+        params.put("_livePreview",true);
+        // Python validates effect, intensity, colors and regions. No store/submit call.
+        return runner.process("makeup",liveInput(request.projectId(),request.assetId()),params,null,null);
+    }
+
     /** Return hidden MASK assets only; no editor Apply or History mutation. */
     public FaceRegionMaskResponse regions(FaceStudioController.RegionRequest request) {
         String mode = request.outputMode() == null ? "REGION_MASK" : request.outputMode();

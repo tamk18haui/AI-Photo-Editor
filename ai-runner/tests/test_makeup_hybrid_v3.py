@@ -53,12 +53,13 @@ def test_all_12_effects_render_selected_face_only(models,effect):
 
 
 def test_multiple_makeup_effects_single_inference(models,monkeypatch):
-    original=face_regions.generate
+    # MAKEUP_PRO_V2: measure real parser invocations, not PNG mask packaging.
+    original=face_regions.infer_labels
     calls=[]
-    def generate(*a,**k):
+    def infer(*a,**k):
         calls.append(1)
         return original(*a,**k)
-    monkeypatch.setattr(face_regions,'generate',generate)
+    monkeypatch.setattr(face_regions,'infer_labels',infer)
     result=makeup.run(models,{'faceIndex':0,'outputMode':'FINAL','effects':[
         {'effect':'LIPSTICK','intensity':.3,'color':'#FF0000'},
         {'effect':'BLUSH','intensity':.4,'feather':.5},

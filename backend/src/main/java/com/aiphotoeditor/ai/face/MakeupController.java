@@ -24,7 +24,8 @@ import org.springframework.web.bind.annotation.*;
 @RequestMapping("/api/ai/local")
 public class MakeupController {
     private static final Set<String> EFFECTS=Set.of("LIPSTICK","LIP_GLOSS","EYESHADOW","EYELINER",
-        "EYEBROW_COLOR","BLUSH","FOUNDATION","SKIN_SMOOTH","HAIR_COLOR","TEETH_WHITEN","EYE_COLOR","FACE_RELIGHT");
+        "EYEBROW_COLOR","BLUSH","FOUNDATION","SKIN_SMOOTH","HAIR_COLOR","TEETH_WHITEN","EYE_COLOR","FACE_RELIGHT",
+        "LIP_MATTE","CONTOUR","HIGHLIGHT","UNDER_EYE_BRIGHTEN");
     private static final Set<String> MODES=Set.of("NORMAL","MULTIPLY","OVERLAY","SOFT_LIGHT","SCREEN");
     private final LocalImageService images;
     private final AiRunnerClient runner;
