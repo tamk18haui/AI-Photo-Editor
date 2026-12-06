@@ -1,8 +1,9 @@
 [CmdletBinding()]
-param([string]$Backup = '', [string]$TorchIndex = 'https://download.pytorch.org/whl/cpu', [switch]$SkipFrontend, [switch]$SkipBackend, [switch]$LegacyX4Fast)
+param([string]$Backup = '', [string]$TorchIndex = 'https://download.pytorch.org/whl/cpu', [switch]$SkipFrontend, [switch]$SkipBackend, [switch]$LegacyX4Fast, [string]$MobileSAMZip = '')
 $ErrorActionPreference = 'Stop'
 $Root = Split-Path -Parent $PSScriptRoot
 $Runner = Join-Path $Root 'ai-runner'
+if ($MobileSAMZip) { $MobileSAMZip = (Resolve-Path -LiteralPath $MobileSAMZip).Path }
 function Run-Native { param([string]$Exe, [string[]]$Arguments) & $Exe @Arguments; if ($LASTEXITCODE -ne 0) { throw "$Exe failed: $LASTEXITCODE" } }
 Push-Location $Root
 try {
@@ -29,11 +30,15 @@ try {
     Run-Native $Py (@('-m','pip','install','torch','torchvision','--index-url',$TorchIndex)+$Constraint)
     Push-Location $Runner
     try {
-        Run-Native $Py (@('-m','pip','install','-r','requirements-models.txt','-r','requirements-dev.txt')+$Constraint)
+        $DepsArgs = @((Join-Path $PSScriptRoot 'install-model-deps.py'),'--runner',$Runner)
+        if ($MobileSAMZip) { $DepsArgs += @('--archive',$MobileSAMZip) }
+        if ($Constraint.Count -gt 0) { $DepsArgs += @('--constraint',$Constraint[1]) }
+        Run-Native $Py $DepsArgs
         Run-Native $Py @('-m','pip','check')
+        Run-Native $Py @('-c','from mobile_sam import SamPredictor, sam_model_registry; assert "vit_t" in sam_model_registry')
         $AssetArgs = @('-m','core.hybrid_assets'); if ($Backup) { $AssetArgs += @('--backup',$Backup) }; if ($LegacyX4Fast) { $AssetArgs += '--legacy-x4-fast' }
         Run-Native $Py $AssetArgs
-        Run-Native $Py @('-m','pytest','-q','tests/test_hybrid_runtime_v4.py','tests/test_smart_selection_prompts.py')
+        Run-Native $Py @('-m','pytest','-q','tests/test_hybrid_runtime_v4.py','tests/test_smart_selection_prompts.py','tests/test_makeup_pro_v2.py','tests/test_makeup_live_v3.py','tests/test_makeup_hybrid_v3.py')
         Run-Native $Py @('-c','from core.hybrid_runtime import configure,hardware; import json; configure(); print(json.dumps(hardware(),indent=2))')
         $Freeze = & $Py -m pip freeze
         $Freeze | Set-Content -Encoding ascii (Join-Path $Runner 'weights\hybrid_v4\pip-freeze.txt')
