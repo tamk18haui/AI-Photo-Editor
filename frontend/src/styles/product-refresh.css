@@ -1,0 +1,69 @@
+/* Shared visual language for navigation, library and account pages. */
+:root{color:#292737;background:#faf9f6;--product-accent:#6654d9;--product-muted:#888191}
+body{margin:0}button,a,input,select,textarea{-webkit-tap-highlight-color:transparent}
+:is(button,a,input,select,textarea):focus-visible{outline:3px solid #aaa0e8;outline-offset:3px}
+.site-page .site-header,.site-page:has(.lum-project-filters) .site-header{height:76px;min-height:76px;padding:0 5%;gap:24px;background:#fffffff2;border-bottom:1px solid #eae7ed;box-shadow:none;position:sticky;top:0;z-index:50}
+.site-page .brand,.site-page:has(.lum-project-filters) .site-header .brand{font-size:20px;letter-spacing:-.6px}
+.site-page .brand-symbol,.site-page:has(.lum-project-filters) .brand-symbol{width:34px;height:34px;border-radius:10px;background:#6654d9;color:white;box-shadow:none}
+.site-page .header-nav,.site-page:has(.lum-project-filters) .header-nav{display:flex;gap:8px;background:transparent;border:0;padding:0;border-radius:0}
+.site-page .header-nav a,.site-page:has(.lum-project-filters) .header-nav a{display:flex;align-items:center;gap:7px;padding:9px 14px;font-size:12px;color:#8b8394;border-radius:8px;white-space:nowrap}
+.site-page .header-nav a.active,.site-page:has(.lum-project-filters) .header-nav a.active{background:#f0edf9;color:#6654b9;box-shadow:none}
+.site-page .button,.site-page:has(.lum-project-filters) .header-actions>.button{border-radius:9px;font-size:12px;padding:11px 16px;box-shadow:none}
+.site-page .button.primary,.site-page:has(.lum-project-filters) .header-actions>.button.primary{background:#6654d9;box-shadow:none;border:0;color:white}
+.site-page .circle-link,.site-page:has(.lum-project-filters) .header-actions .circle-link{width:35px;height:35px;min-width:35px;min-height:35px;background:#f0edf8;color:#746291}
+.site-page:has(.lum-project-filters){background:#f8f8fb}
+.site-page:has(.lum-project-filters) .projects-content{max-width:1280px;padding:44px 5% 80px}
+.site-page:has(.lum-project-filters) .profile-banner{padding:0 0 30px;background:transparent;border:0;border-radius:0;box-shadow:none;overflow:visible}
+.site-page:has(.lum-project-filters) .profile-banner::after,.site-page:has(.lum-project-filters) .profile-avatar{display:none}
+.site-page:has(.lum-project-filters) .profile-head h1{font-size:32px;letter-spacing:-1px}
+.site-page:has(.lum-project-filters) .profile-head p{font-size:13px;color:#8a8296}
+.site-page:has(.lum-project-filters) .profile-banner>button{border-radius:9px;box-shadow:none;background:#6654d9;font-size:12px}
+.site-page:has(.lum-project-filters) .section-kicker{color:#9687ae;font-size:9px;letter-spacing:1.8px}
+.site-page:has(.lum-project-filters) .stat-row{gap:12px;margin:0 0 36px}
+.site-page:has(.lum-project-filters) .stat-card{padding:16px 20px;border-radius:11px;box-shadow:none;border-color:#e9e6ef}
+.site-page:has(.lum-project-filters) .stat-card b{font-size:19px}
+.site-page:has(.lum-project-filters) .stat-card>svg{padding:9px;border-radius:9px;background:#f3f0fa;width:18px;height:18px}
+.site-page:has(.lum-project-filters) .section-top h2{font-size:21px}
+.site-page:has(.lum-project-filters) .lum-project-card{border-radius:13px;box-shadow:none;border-color:#e8e5ee}
+.site-page:has(.lum-project-filters) .lum-project-thumb{background:#eeedf3;aspect-ratio:4/3}
+.site-page:has(.lum-project-filters) .lum-project-details{padding:16px}
+.site-page:has(.lum-project-filters) .lum-project-details h3{font-size:15px}
+.site-page:has(.lum-project-filters) .lum-project-details p,.site-page:has(.lum-project-filters) .lum-project-details small{font-size:11px}
+.site-page .lum-project-modal-backdrop{backdrop-filter:blur(4px);overflow-y:auto}
+.site-page .lum-project-modal{border-radius:16px;max-height:calc(100dvh - 30px);overflow-y:auto;padding:28px}
+.site-page .lum-project-modal-head h2{font-size:20px}
+.site-page .lum-project-modal-form{font-size:13px;gap:18px}
+.site-page .lum-project-modal-form input{background:#fbfafc;border-color:#e2ddeb}
+.site-page .lum-project-modal-form input[type=file]{border:1px dashed #bcb0d9;padding:22px 12px}
+.site-page .lum-project-modal-form small{color:#92869f;font-size:11px;line-height:1.7;font-weight:400}
+.site-page .lum-project-modal-buttons .save{background:#6654d9;border-color:#6654d9}
+.site-page .empty-project{border-radius:14px;padding:65px 24px;border-color:#ded7eb}
+.lum-auth-shell,.lum-reset-page,.lum-rp-page{background:#f7f6fa!important}
+.lum-auth-shell .lum-auth-ambient{opacity:.22}
+.lum-auth-shell .lum-auth-inner{max-width:1180px}
+.lum-auth-shell .lum-auth-header{border-bottom:1px solid #e7e1ee}
+.lum-auth-shell .lum-auth-body{gap:40px}
+.lum-auth-shell .lum-auth-story{border-radius:20px}
+.lum-auth-shell .lum-auth-testimonial{border-radius:12px;box-shadow:none}
+.lum-auth-shell .lum-auth-card{border:1px solid #e9e3ef;border-radius:18px;box-shadow:0 12px 45px #40304908}
+.lum-auth-shell .lum-primary-auth{background:#6654d9;border-radius:10px;box-shadow:none}
+.lum-auth-shell .lum-auth-security{font-size:11px;color:#93879f}
+.lum-reset-page .lum-reset-shell,.lum-rp-page .lum-rp-shell{border:1px solid #e8e2ee;border-radius:22px;box-shadow:0 18px 65px #4030490c;overflow:hidden}
+.lum-reset-page .lum-reset-aside,.lum-rp-page .lum-rp-aside{background:linear-gradient(145deg,#eeebf8,#f8f4f8);color:#4f425e}
+.lum-reset-page .lum-reset-content,.lum-rp-page .lum-rp-content{background:white}
+@media(max-width:760px){
+ .site-page .site-header,.site-page:has(.lum-project-filters) .site-header{height:auto;min-height:65px;padding:13px 20px;flex-wrap:wrap;gap:12px}
+ .site-page .header-nav,.site-page:has(.lum-project-filters) .header-nav{order:3;width:100%;justify-content:center}
+ .site-page .header-nav a,.site-page:has(.lum-project-filters) .header-nav a{flex:1;justify-content:center;font-size:11px}
+ .site-page .header-actions{margin-left:auto}
+ .site-page .brand,.site-page:has(.lum-project-filters) .site-header .brand{font-size:18px}
+ .site-page:has(.lum-project-filters) .stat-row{grid-template-columns:repeat(3,minmax(0,1fr));gap:7px}
+ .site-page:has(.lum-project-filters) .stat-card{padding:12px 9px}
+ .site-page:has(.lum-project-filters) .stat-card>svg{display:none}
+ .site-page:has(.lum-project-filters) .stat-card small{font-size:9px;line-height:1.5}
+ .site-page:has(.lum-project-filters) .stat-card b{font-size:16px}
+ .site-page:has(.lum-project-filters) .profile-banner{padding-bottom:24px}
+ .site-page:has(.lum-project-filters) .profile-head h1{font-size:28px}
+ .site-page .lum-project-modal{padding:22px}
+}
+@media(max-width:380px){.site-page .header-actions>.button.primary{display:none}}

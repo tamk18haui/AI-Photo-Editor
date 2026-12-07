@@ -1,9 +1,11 @@
+/* LUMINA_UI_V6 */
 import { useEffect, useState } from 'react';
 import type { FormEvent } from 'react';
 import axios from 'axios';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { ArrowRight, Clock3, Copy, FolderOpen, ImagePlus, Layers3, LoaderCircle, Pencil, Plus, RefreshCw, Search, Sparkles, Trash2, X } from 'lucide-react';
 import SiteHeader from '../layouts/SiteHeader';
+import { useDialogKeyboard } from '../components/useDialogKeyboard';
 import { authSession } from '../services/authSession';
 import { projectApi } from '../services/projectApi';
 import { assetApi } from '../services/assetApi';
@@ -28,6 +30,7 @@ function dateTime(s: string) {
 }
 export default function ProjectsPage() {
   const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
   const [items, setItems] = useState<Project[]>([]);
   const [total, setTotal] = useState(0);
   const [pages, setPages] = useState(0);
@@ -80,6 +83,12 @@ export default function ProjectsPage() {
     setSelected(null);setName('Dự án mới');setWidth(1920);setHeight(1080);setStarterFile(null);
     setError('');setDialog('create');
   };
+  useEffect(() => {
+    if (searchParams.get('create') !== '1' || !authSession.isLoggedIn()) return;
+    setSelected(null);setName('Dự án mới');setWidth(1920);setHeight(1080);setStarterFile(null);
+    setError('');setDialog('create');
+    const next = new URLSearchParams(searchParams);next.delete('create');setSearchParams(next,{replace:true});
+  }, [searchParams,setSearchParams]);
   const selectStarterFile = async (file:File|null) => {
     if(!file){setStarterFile(null);return;}
     if(!['image/png','image/jpeg','image/webp'].includes(file.type)||file.size>20*1024*1024){setError('Chọn ảnh JPG/PNG/WebP tối đa 20 MB.');return;}
@@ -96,6 +105,7 @@ export default function ProjectsPage() {
   const openRename = (p: Project) => {setSelected(p);setName(p.name);setError('');setDialog('rename');};
   const openDelete = (p: Project) => {setSelected(p);setError('');setDialog('delete');};
   const close = () => {if (!busy) {setDialog(null);setSelected(null);}};
+  useDialogKeyboard(dialog !== null, '.lum-project-modal', close);
   const save = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     const cleaned = name.trim();
@@ -143,18 +153,18 @@ export default function ProjectsPage() {
     catch(err){setError(messageFor(err));}
     finally{setBusy(false);}
   };
-  return <div className="site-page"><SiteHeader/><main className="projects-content">
+  return <div className="site-page lumina-library-v6"><SiteHeader/><main className="projects-content">
     <section className="profile-banner">
-      <div className="profile-head"><span className="profile-avatar">LS</span><div><span className="section-kicker">THƯ VIỆN CỦA BẠN</span><h1>Không gian sáng tạo cá nhân</h1><p>Quản lý và tiếp tục các dự án chỉnh sửa ảnh của bạn.</p></div></div>
+      <div className="profile-head"><span className="profile-avatar">LS</span><div><span className="section-kicker">THƯ VIỆN CỦA BẠN</span><h1>Dự án của tôi</h1><p>Tiếp tục chỉnh sửa hoặc bắt đầu một tác phẩm mới.</p></div></div>
       <button type="button" className="button primary" onClick={openCreate}><Plus size={18}/> Tạo dự án mới</button>
     </section>
-    <div className="stat-row">
-      <div className="stat-card"><FolderOpen size={20}/><div><b>{total}</b><small>Dự án phù hợp bộ lọc</small></div></div>
+    <div className="stat-row v6-library-stats">
+      <div className="stat-card"><FolderOpen size={20}/><div><b>{total}</b><small>Dự án</small></div></div>
       <div className="stat-card"><Layers3 size={20}/><div><b>{items.length}</b><small>Đang hiển thị</small></div></div>
-      <div className="stat-card"><Clock3 size={20}/><div><b>Gần đây</b><small>Sắp xếp theo lựa chọn</small></div></div>
+      <div className="stat-card"><Clock3 size={20}/><div><b>Gần đây</b><small>Thứ tự hiển thị</small></div></div>
     </div>
     <section className="library-section">
-      <div className="section-top"><div><span className="section-kicker">BỘ SƯU TẬP</span><h2>Dự án của tôi</h2></div>
+      <div className="section-top"><div><span className="section-kicker">THƯ VIỆN</span><h2>Tất cả dự án <span className="v6-count">{total}</span></h2></div>
         <div className="lum-project-filters">
           <label className="search-shell"><Search size={17}/><input aria-label="Tìm dự án" placeholder="Tìm kiếm dự án..." value={searchInput} onChange={e=>setSearchInput(e.target.value)}/></label>
           <select aria-label="Sắp xếp dự án" value={sort} onChange={e=>{setPage(0);setSort(e.target.value as ProjectSort);}}>

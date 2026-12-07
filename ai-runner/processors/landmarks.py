@@ -35,6 +35,9 @@ def _detector():
         ) from exc
 
 
+from core.hybrid_runtime import serialized
+
+@serialized("face")
 def run(image: Image.Image) -> dict:
     """Return normalized x/y/z landmarks as JSON, never an altered image."""
     detector = _detector()
@@ -68,6 +71,7 @@ def run(image: Image.Image) -> dict:
         ) from exc
 
 
+@serialized("face")
 def detect_face_boxes(
     image: Image.Image,
     expand_ratio: float = 0.45,

@@ -1,5 +1,7 @@
+/* LUMINA_UI_V6 */
 
 import { useState } from 'react';
+import { shapePath } from '../../../../layouts/shape-path-v6';
 
 export type ShapeType =
   | 'rectangle'
@@ -57,22 +59,9 @@ export default function ShapeTool({ onAddShape }: ShapeToolProps) {
 
   return (
     <div className="shape-tool">
-      <label htmlFor="shape-select">Chọn hình khối</label>
-
-      <select
-        id="shape-select"
-        value={selectedShape}
-        onChange={(event) =>
-          setSelectedShape(event.target.value as ShapeType)
-        }
-      >
-        {shapeOptions.map((shape) => (
-          <option key={shape.value} value={shape.value}>
-            {shape.label}
-          </option>
-        ))}
-      </select>
-
+      <div className="v6-shape-gallery" role="group" aria-label="Chọn hình khối">
+        {shapeOptions.map(shape=><button type="button" key={shape.value} title={shape.label} aria-label={shape.label} aria-pressed={selectedShape===shape.value} onClick={()=>setSelectedShape(shape.value)}><svg viewBox="0 0 100 100" aria-hidden="true"><path d={shapePath(shape.value)} fill="none" stroke="currentColor" strokeWidth="5" strokeLinejoin="round" strokeLinecap="round"/></svg><small>{shape.label}</small></button>)}
+      </div>
       <button type="button" onClick={handleAddShape}>
         Thêm hình
       </button>

@@ -28,12 +28,8 @@ def load():
         "face_parsing",
     )
     try:
-        import onnxruntime as ort
-
-        session = ort.InferenceSession(
-            str(path),
-            providers=["CPUExecutionProvider"],
-        )
+        from core.hybrid_runtime import ort_session
+        session = ort_session(path)
         inp = session.get_inputs()[0]
         if len(inp.shape) != 4:
             raise ValueError("Expected NCHW ONNX input")
@@ -50,15 +46,22 @@ def load():
 
 def infer_labels(image: Image.Image) -> np.ndarray:
     """Infer unmodified class indices (0..18) from one cropped face image."""
-    session, input_name = load()
     crop = image.convert("RGB").resize((512, 512), Image.Resampling.BILINEAR)
     values = (np.asarray(crop, dtype=np.float32) / 255.0 - MEAN) / STD
     batch = np.transpose(values, (2, 0, 1))[None].copy()
     try:
-        raw = session.run(None, {input_name: batch})[0]
+        from core.hybrid_runtime import try_arrays
+        candidate = try_arrays("face_parsing", batch)
+        if candidate is None:
+            session, input_name = load()
+            raw = session.run(None, {input_name: batch})[0]
+        else:
+            raw = candidate[0]
         if raw.ndim != 4 or raw.shape[0] != 1 or raw.shape[1] != 19:
             raise ValueError(f"Unexpected face parsing shape {raw.shape}")
         return np.argmax(raw[0], axis=0).astype(np.uint8)
+    except RunnerError:
+        raise
     except Exception as exc:
         raise RunnerError(
             "MODEL_OUTPUT_INVALID",

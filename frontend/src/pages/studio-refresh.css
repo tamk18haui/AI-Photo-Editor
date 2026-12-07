@@ -1,0 +1,117 @@
+/* Studio layout: tools / document / layers. Loaded after component styles. */
+.lv3-root{--studio-accent:#6654d9;--studio-line:#e5e5ed;height:100dvh;background:#f5f5f8;color:#262637;font-size:13px}
+.lv3-root :is(button,input,textarea,select):focus-visible{outline:3px solid #a398ee;outline-offset:3px}
+.lv3-root button{transition:background .15s,border-color .15s}
+.lv3-root .lv3-rail{width:176px;flex:0 0 176px;background:#222332;box-shadow:none}
+.lv3-root .lv3-rail-small{width:64px;flex-basis:64px}
+.lv3-root .lv3-rail-brand{height:68px;padding:0 16px;gap:8px}
+.lv3-root .lv3-rail-brand strong{font-size:13px;letter-spacing:1px}
+.lv3-root .lv3-rail-scroll{padding:24px 10px 12px;gap:6px;flex:1}
+.lv3-root .lv3-rail-item{font-size:12px;min-height:47px;border-radius:9px;padding:0 10px;gap:9px}
+.lv3-root .lv3-rail-item.active{background:#6654d9;box-shadow:none}
+.lv3-root .lv3-rail-bottom{font-size:11px;color:#aaa9bf}
+.lv3-root .lv3-topbar{height:68px;min-height:68px;padding:0 20px;gap:12px;border-color:var(--studio-line)}
+.lv3-root .lv3-top-left{flex:1;gap:10px;overflow:hidden}
+.lv3-root .lv3-project{min-width:0;max-width:260px}
+.lv3-root .lv3-project strong{font-size:14px;overflow:hidden;text-overflow:ellipsis}
+.lv3-root .lv3-top-actions{flex-shrink:0;gap:4px}
+.studio-checkpoints{display:flex;align-items:center;gap:7px;padding:8px 10px;border:1px solid var(--studio-line);border-radius:8px;background:#fff;color:#626277;white-space:nowrap;font-size:12px!important}
+.lv3-root .lv3-top-actions .lv3-purple-button{background:var(--studio-accent);border-radius:9px;box-shadow:none;margin-left:9px;padding:10px 15px}
+.lv3-root .studio-save-state{font-size:11px;color:#5b6972}
+.lv3-root .lv3-toolbox{width:276px;flex:0 0 276px;min-width:0;max-width:none;resize:none;border-color:var(--studio-line);overscroll-behavior:contain}
+.lv3-root .lv3-toolbox-title{padding:20px 16px 16px;position:sticky;top:0;background:#fff;z-index:2;flex-shrink:0}
+.lv3-root .lv3-toolbox-title small{font-size:9px;letter-spacing:1.8px;color:#88879b}
+.lv3-root .lv3-toolbox-title h2{font-size:18px;color:#303043;margin-top:5px}
+.lv3-root .lv3-tool-grid{padding:14px;gap:8px;flex-shrink:0}
+.lv3-root .lv3-tool-item{min-height:76px;border-radius:10px;font-size:11px;gap:8px;padding:10px 5px;border-color:#e9e8f0}
+.lv3-root .lv3-tool-symbol{background:#f2f0fc;width:30px;height:30px;border-radius:8px;color:var(--studio-accent)}
+.lv3-root .lv3-tool-item.selected{border-color:#9789e6;background:#f5f3ff;box-shadow:none}
+.lv3-root .lv3-settings{padding:17px 16px;flex-shrink:0}
+.lv3-root .lv3-settings>small{display:block;color:#858396;line-height:1.7;font-size:11px}
+.lv3-root .lv3-heading{font-size:13px;margin-bottom:16px}
+.lv3-root .lv3-toolbox-footer{font-size:11px;margin:24px 14px 14px;flex-shrink:0;color:#848195;background:#f7f7fa;padding:11px;line-height:1.6}
+.lv3-root .lv3-toolbox-collapsed>:not(.lv3-toolbox-title){display:none!important}
+.lv3-root .lv3-canvas-toolbar{min-height:46px;flex-basis:46px;padding:0 16px;border-color:var(--studio-line)}
+.lv3-root .lv3-toolbar-label{font-size:11px;color:#93909f}
+.lv3-root .lv3-canvas-space{background:#ececf1}
+.lv3-root .lv3-center{isolation:isolate}
+.lv3-root .n1-layer-stage-shell{background:#ececf1;padding:24px}
+.lv3-root .n1-layer-stage{box-shadow:0 8px 32px #22223820}
+.lv3-root .n1-native-resolution{background:#ffffffed;border:1px solid #e0e0e8;box-shadow:none;border-radius:7px;font-size:10px;gap:4px 10px;top:12px;left:12px;padding:6px 9px;color:#777486}
+.lv3-root .n1-native-resolution button{font-size:10px;background:#f4f2fb;border-color:#e3dff1;color:#6654b2}
+.lv3-root .n1-layers-panel{width:232px;flex:0 0 232px;min-width:0;max-width:none;resize:none;background:#fff;border-color:var(--studio-line);font-family:inherit}
+.lv3-root .n1-layers-title{padding:17px 14px;font-size:12px}
+.lv3-root .n1-layer-items{padding:8px}
+.lv3-root .n1-layer-item{box-shadow:none;border-radius:8px;background:#f8f8fb;min-height:58px}
+.lv3-root .n1-layer-item.active{background:#f0edff;border-color:#b7abee}
+.lv3-root .n1-layer-manager-actions{background:#fafafd;border-color:var(--studio-line)}
+.lv3-root .n1-panel-collapsed .n1-layer-manager-actions{display:none}
+.lv3-root .lv3-bottom{min-height:42px;padding:5px 15px;border-color:var(--studio-line)}
+.lv3-root .lv3-message{color:#737084;font-size:11px;min-width:0}
+.lv3-root .lv3-zoom button{font-size:11px}
+.lv3-root .n1-local-ai{margin:12px 14px;padding:14px;border-radius:12px;border-color:#e0d9f6;background:#f8f6ff;flex-shrink:0}
+.lv3-root .v44-font-card{min-height:78px;border-radius:9px}
+.lv3-root .shape-tool{display:grid;gap:12px}
+.lv3-root .sticker-tool{display:grid;gap:10px;min-width:0}
+.lv3-root .sticker-tool h3{font-size:13px;margin:0}
+.lv3-root .sticker-tool p{font-size:11px;color:#8c8099;margin:0;line-height:1.6}
+.lv3-root .sticker-tool>input,.lv3-root .sticker-tool>select{width:100%;min-width:0;padding:10px;border:1px solid #ded8eb;border-radius:9px;background:white;color:#514560;font:inherit}
+.lv3-root .sticker-tool>button{padding:11px;background:var(--studio-accent);color:white;border:0;border-radius:9px}
+.lv3-root .shape-tool select{width:100%;padding:11px;border:1px solid #ded8eb;border-radius:9px;background:white;color:#514560;font:inherit}
+.lv3-root .shape-tool>button{padding:11px;background:var(--studio-accent);color:white;border:0;border-radius:9px}
+.lv3-root .n5-backdrop{backdrop-filter:blur(4px)}
+.lv3-root .n5-modal{border-radius:16px;box-shadow:0 25px 80px #1d153a30}
+.lv3-root .n5-chat-head,.lv3-root .n5-pane-head{min-height:58px}
+.lv3-root .n5-apply,.lv3-root .n5-composer button{background:var(--studio-accent);border-radius:9px}
+.lv3-root .v45-mode-hint{font-size:11px;background:#f8f8fb;border-color:#eceaf2;color:#7a7488}
+.lv3-root .n1-versions-overlay{justify-content:flex-end;padding:0;background:#17172366;backdrop-filter:blur(3px)}
+.lv3-root .n1-versions-panel{height:100dvh;max-height:100dvh;width:min(440px,100%);border-radius:0;padding:28px;box-shadow:-15px 0 50px #18142622}
+.lv3-root .n1-versions-head h2{font-size:21px;overflow-wrap:anywhere}
+.lv3-root .n1-versions-hint{font-size:13px;line-height:1.8;padding:14px;background:#f7f6fc;border-radius:10px}
+.lv3-root .n1-versions-create{flex-direction:column}
+.lv3-root .n1-versions-create button{min-height:42px;background:var(--studio-accent)}
+@media(max-width:1200px){
+ .lv3-root .lv3-rail{width:64px;flex-basis:64px}
+ .lv3-root .lv3-rail-brand{justify-content:center;padding:0}
+ .lv3-root .lv3-rail-brand strong,.lv3-root .lv3-rail-item span,.lv3-root .lv3-end,.lv3-root .lv3-rail-bottom{display:none}
+ .lv3-root .lv3-rail-item{justify-content:center;padding:0}
+ .lv3-root .lv3-toolbox{width:252px;flex-basis:252px}
+ .lv3-root .lv3-top-actions>button>span{display:inline}
+ .lv3-root .lv3-project{max-width:170px}
+}
+@media(max-width:1000px){
+ .lv3-root .n1-layers-panel:not(.n1-panel-collapsed){position:absolute;right:0;top:0;bottom:0;z-index:30;box-shadow:-10px 0 30px #26263820;width:240px}
+ .lv3-root .studio-save-state span{display:none!important}
+ .lv3-root .lv3-topbar{padding:0 12px}
+}
+@media(max-width:760px){
+ .lv3-root{display:flex;flex-direction:column-reverse}
+ .lv3-root .lv3-main{min-height:0}
+ .lv3-root .lv3-rail{width:100%;flex:0 0 70px;flex-direction:row;overflow:hidden}
+ .lv3-root .lv3-rail-brand,.lv3-root .lv3-rail-collapse{display:none}
+ .lv3-root .lv3-rail-scroll{flex-direction:row;padding:6px;gap:3px;overflow-x:auto}
+ .lv3-root .lv3-rail-item{flex:0 0 78px;min-height:54px;flex-direction:column;gap:5px;font-size:9px}
+ .lv3-root .lv3-rail-item span{display:block}
+ .lv3-root .lv3-body{position:relative}
+ .lv3-root .lv3-toolbox{position:absolute;z-index:40;top:0;bottom:0;left:0;width:min(300px,85vw);max-width:none;box-shadow:10px 0 35px #27233926}
+ .lv3-root .lv3-toolbox.lv3-toolbox-collapsed{display:none}
+ .lv3-root .lv3-topbar{height:60px;min-height:60px;gap:6px;padding:0 8px}
+ .lv3-root .lv3-top-left{gap:5px}
+ .lv3-root .lv3-project{max-width:130px}
+ .lv3-root .lv3-project strong{font-size:12px}
+ .lv3-root .lv3-project small{font-size:9px}
+ .studio-checkpoints{padding:7px;border:0}
+ .studio-checkpoints span,.lv3-root .studio-save-state,.lv3-root .lv3-split{display:none}
+ .lv3-root .lv3-top-actions>button{padding:7px;min-height:34px}
+ .lv3-root .lv3-top-actions .lv3-purple-button{font-size:11px;padding:8px;margin-left:2px}
+ .lv3-root .lv3-toolbar-label{display:none}
+ .lv3-root .lv3-canvas-toolbar{justify-content:flex-end;padding:0 8px}
+ .lv3-root .lv3-toolbar-tools button:first-child{font-size:11px}
+ .lv3-root .lv3-bottom{padding:5px 8px;gap:4px}
+ .lv3-root .lv3-message{max-width:45%;font-size:10px}
+ .lv3-root .n1-layer-stage-shell{padding:12px}
+ .lv3-root .n1-native-resolution{top:6px;left:6px;font-size:9px;max-width:calc(100% - 12px)}
+ .lv3-root .n1-native-resolution span:nth-child(2){display:none}
+ .lv3-root .v43-photo-onboard{max-width:calc(100% - 24px);padding:20px}
+}
+@media(prefers-reduced-motion:reduce){.lv3-root *{transition:none!important}}

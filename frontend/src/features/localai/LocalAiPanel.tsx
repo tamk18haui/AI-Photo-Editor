@@ -1,3 +1,4 @@
+/* LUMINA_UI_V6 */
 import { useEffect, useRef, useState } from 'react';
 import { localAiApi } from '../../services/localAiApi';
 import type { LocalAiJob,LocalAiOperation,UpscaleMode } from '../../services/localAiApi';
@@ -25,7 +26,7 @@ export default function LocalAiPanel({operation,projectId,assetId,sourceUrl,disa
     const timer=window.setInterval(async()=>{
       if(busy || cancelled)return;busy=true;
       try {const latest=await localAiApi.job(jobId);if(!cancelled)setJob(latest);}
-      catch {if(!cancelled)setError('Không đọc được tiến trình. Kiểm tra kết nối Backend.');}
+      catch {if(!cancelled)setError('Chưa cập nhật được tiến trình. Vui lòng kiểm tra kết nối.');}
       finally {busy=false;}
     },1800);
     return ()=>{cancelled=true;window.clearInterval(timer)};
@@ -47,7 +48,7 @@ export default function LocalAiPanel({operation,projectId,assetId,sourceUrl,disa
     setSubmitting(true);setError('');setJob(null);setElapsed(0);setStartedAt(Date.now());
     setCompareOpen(false);setCompareSource(sourceUrl);
     try {const accepted=await localAiApi.start(operation,projectId,assetId,upscaleMode);setJob(await localAiApi.job(accepted.jobId));}
-    catch(e){console.error('Local AI submit',e);setError('Không tạo được AI Job. Xem Network/Backend và AI Runner 8010.');}
+    catch(e){console.error('Local AI submit',e);setError('Chưa thể bắt đầu xử lý ảnh. Vui lòng thử lại.');}
     finally{setSubmitting(false)}
   };
   const apply=async()=>{
@@ -60,27 +61,27 @@ export default function LocalAiPanel({operation,projectId,assetId,sourceUrl,disa
   const working=!!job&&['QUEUED','RUNNING'].includes(job.status);
   const knownPercent=job&&typeof job.progress==='number'&&Number.isFinite(job.progress)&&job.progress>0?Math.max(0,Math.min(100,job.progress)):null;
   return <section className="n1-local-ai">
-    <strong>Local AI · N4 — {LABELS[operation]}</strong>
-    <p>Chỉ xử lý ảnh đã lưu lên Project. Gemini hoạt động độc lập.</p>
+    <strong>{LABELS[operation]}</strong>
+    <p>Xem trước kết quả rồi áp dụng vào lớp ảnh đang chọn.</p>
     {operation==='upscale4'&&<label>Chế độ nâng cấp ảnh
       <select value={upscaleMode} onChange={event=>setUpscaleMode(event.target.value as UpscaleMode)}
         disabled={submitting||applying||!!job&&['QUEUED','RUNNING'].includes(job.status)}>
-        <option value="fast">⚡ Nhanh · Real-ESRGAN Compact x4</option>
-        <option value="quality">✨ Chất lượng cao · RealESRGAN x4plus</option>
+        <option value="fast">Nhanh</option>
+        <option value="quality">Chất lượng cao</option>
       </select>
       <small>{upscaleMode==='fast'
-        ? 'Nhanh hơn trên CPU; cần checkpoint realesr-general-x4v3.pth. Vẫn là AI x4 thật.'
-        : 'Dùng lại model x4plus hiện có; chạy rất lâu trên CPU với ảnh lớn.'}</small>
+        ? 'Ưu tiên tốc độ xử lý.'
+        : 'Ưu tiên chi tiết; có thể mất nhiều thời gian hơn.'}</small>
     </label>}
-    <button type="button" disabled={!assetId||disabled||submitting||applying||working} onClick={()=>void run()}>{submitting?'Đang gửi...':`Chạy ${LABELS[operation]}`}</button>
-    {!assetId&&<p className="n1-local-warning">Hãy tải ảnh gốc lên Project trước.</p>}
+    <button type="button" disabled={!assetId||disabled||submitting||applying||working} onClick={()=>void run()}>{submitting?'Đang chuẩn bị…':working?'Đang xử lý ảnh…':LABELS[operation]}</button>
+    {!assetId&&<p className="n1-local-warning">Hãy chọn ảnh để bắt đầu.</p>}
     {job&&<div className="n1-local-status" aria-live="polite">
-      <b>Job #{job.jobId} · {job.status==='QUEUED'?'Đang xếp hàng':job.status==='RUNNING'?'Đang xử lý':job.status==='COMPLETED'?'Hoàn tất':job.status==='FAILED'?'Thất bại':job.status}</b>
-      <small>{job.stage||'Chờ tín hiệu từ Backend'} {knownPercent!==null?`· ${knownPercent}%`:''}</small>
-      {working ? <progress max={100} value={knownPercent===null?undefined:knownPercent} aria-label="Tiến độ AI từ Backend"/>
+      <b>{job.status==='QUEUED'?'Đang xếp hàng':job.status==='RUNNING'?'Đang xử lý':job.status==='COMPLETED'?'Hoàn tất':job.status==='FAILED'?'Thất bại':job.status}</b>
+      <small>{working?'Đang xử lý ảnh của bạn…':job.status==='COMPLETED'?'Kết quả đã sẵn sàng.':job.status==='FAILED'?'Vui lòng thử lại.':''} {knownPercent!==null?`· ${knownPercent}%`:''}</small>
+      {working ? <progress max={100} value={knownPercent===null?undefined:knownPercent} aria-label="Tiến độ xử lý ảnh"/>
         : <progress max={100} value={job.status==='COMPLETED'?100:0}/>}
-      {working&&<small>Đã chờ {Math.floor(elapsed/60)} phút {elapsed%60} giây. {knownPercent===null?'Backend chưa gửi tỷ lệ % thực; hiển thị đang chạy thay vì nhảy giả 0–100%.':''}</small>}
-      {job.status==='FAILED'&&<p className="n1-local-warning">{job.errorCode||'AI_ERROR'}: {job.error||'Xử lý thất bại'}</p>}
+      {working&&<small>Thời gian xử lý {Math.floor(elapsed/60)} phút {elapsed%60} giây. {knownPercent===null?'Thời gian phụ thuộc kích thước ảnh.':''}</small>}
+      {job.status==='FAILED'&&<p className="n1-local-warning">Không thể xử lý ảnh. <span title={job.errorCode||job.error||''}>Vui lòng thử lại.</span></p>}
       {job.status==='FAILED'&&job.errorCode==='MODEL_WEIGHTS_MISSING'&&
         <p className="n1-local-warning">Thiếu model nhanh. Tải realesr-general-x4v3.pth theo hướng dẫn trong ZIP hoặc chọn chế độ Chất lượng cao.</p>}
       {job.status==='COMPLETED'&&job.resultAssetId&&<>
@@ -89,7 +90,7 @@ export default function LocalAiPanel({operation,projectId,assetId,sourceUrl,disa
           <button type="button" className="n1-local-compare-button" onClick={()=>setCompareOpen(true)}>
             Kéo thanh so sánh Trước / Sau
           </button>}
-        <button type="button" onClick={()=>void apply()} disabled={applying||disabled}>{applying?'Đang lưu Layer...':'Áp dụng kết quả'}</button>
+        <button type="button" onClick={()=>void apply()} disabled={applying||disabled}>{applying?'Đang áp dụng…':'Áp dụng kết quả'}</button>
       </>}
     </div>}
     {error&&<p className="n1-local-warning" role="alert">{error}</p>}

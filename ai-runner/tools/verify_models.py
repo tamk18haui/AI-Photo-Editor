@@ -13,7 +13,7 @@ EXPECTED = {
         "birefnet/birefnet.py",
         "birefnet/BiRefNet_config.py",
     ],
-    "SAM ViT-B": ["sam/sam_vit_b_01ec64.pth"],
+    "MobileSAM": ["mobilesam/mobile_sam.pt"],
     "Big-LaMa TorchScript": ["lama/big-lama.pt"],
     "GFPGAN 1.4": ["face/GFPGANv1.4.pth"],
     "Face Landmarker": ["mediapipe/face_landmarker.task"],

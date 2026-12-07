@@ -22,15 +22,20 @@ def background_mask(image: Image.Image) -> Image.Image:
     """Run BiRefNet on a resized inference copy and restore the original mask size."""
     import torch
     import torch.nn.functional as functional
-    model, device = load()
     # BiRefNet's inference tensor is intentionally downsampled; the output isn't.
     sample = image.convert("RGB").resize((1024, 1024), Image.Resampling.BILINEAR)
     values = _normalize_for_birefnet(sample)
-    tensor = torch.from_numpy(values).unsqueeze(0).to(device)
+    from core.hybrid_runtime import try_arrays
+    result = try_arrays("birefnet_full", values[None])
     with torch.inference_mode():
-        prediction = model(tensor)
-        if isinstance(prediction, (tuple, list)): prediction = prediction[-1]
-        if hasattr(prediction, "logits"): prediction = prediction.logits
+        if result is not None:
+            prediction = torch.from_numpy(result[0])
+        else:
+            model, device = load()
+            tensor = torch.from_numpy(values).unsqueeze(0).to(device)
+            prediction = model(tensor)
+            if isinstance(prediction, (tuple, list)): prediction = prediction[-1]
+            if hasattr(prediction, "logits"): prediction = prediction.logits
         if not isinstance(prediction, torch.Tensor) or prediction.ndim != 4:
             raise RunnerError("MODEL_OUTPUT_INVALID", "BiRefNet output is incompatible", 503)
         normalized = torch.sigmoid(prediction[:, :1])

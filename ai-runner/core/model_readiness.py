@@ -27,5 +27,5 @@ def report():
     models["MagicTouch"]={"filesPresent":False,"ready":False,"status":"NOT_INSTALLED"}
     return {"modelReadiness":models,"makeupEffects":["LIPSTICK","LIP_GLOSS","EYESHADOW","EYELINER",
         "EYEBROW_COLOR","BLUSH","FOUNDATION","SKIN_SMOOTH","HAIR_COLOR","TEETH_WHITEN",
-        "EYE_COLOR","FACE_RELIGHT"],"makeupEngine":"HYBRID_N4_FINAL_N2_PREVIEW",
+        "EYE_COLOR","FACE_RELIGHT","LIP_MATTE","CONTOUR","HIGHLIGHT","UNDER_EYE_BRIGHTEN"],"makeupEngine":"HYBRID_N4_FINAL_N2_PREVIEW",
         "readyPolicy":"Models are NOT marked READY without successful real inference"}

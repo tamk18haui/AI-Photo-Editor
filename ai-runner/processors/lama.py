@@ -44,8 +44,21 @@ def run(image: Image.Image, mask: Image.Image) -> Image.Image:
     if not np.any(selection):
         raise RunnerError("EMPTY_MASK", "Mask contains no selected pixels", 422)
 
+    # Optional exact-size ROI. No downsampling; copy back masked pixels only.
+    import os
+    if os.getenv("AI_V4_LAMA_ROI", "0") == "1":
+        from core.hybrid_roi import crop_box
+        box = crop_box(selection, 512, 64)
+        if box is not None and image.size != (512,512):
+            from core.hybrid_runtime import eligible
+            if eligible("lama", [[1,3,512,512],[1,1,512,512]]):
+                cropped = run(image.crop(box), mask.crop(box))
+                base = image.convert("RGB")
+                region = Image.fromarray((selection*255).astype("uint8"), "L").crop(box)
+                base.paste(cropped, (box[0], box[1]), region)
+                if image.mode == "RGBA": base.putalpha(image.getchannel("A"))
+                return base
     with _INFERENCE_LOCK:
-        model = _model()
         import torch
 
         rgb = np.asarray(image.convert("RGB"), dtype=np.float32) / 255.0
@@ -73,7 +86,11 @@ def run(image: Image.Image, mask: Image.Image) -> Image.Image:
 
         try:
             with torch.inference_mode():
-                output = model(image_tensor, mask_tensor)
+                from core.hybrid_runtime import try_arrays
+                result = try_arrays("lama", image_tensor.numpy(), mask_tensor.numpy())
+                output = torch.from_numpy(result[0]) if result is not None else _model()(image_tensor, mask_tensor)
+        except RunnerError:
+            raise
         except Exception as exc:
             raise RunnerError(
                 "AI_INFERENCE_FAILED",

@@ -126,7 +126,6 @@
     border-radius: 8px;
     box-shadow: 0 12px 35px rgba(55, 40, 80, 0.18);
     transition: filter 0.12s, transform 0.18s;
-    outline: 5px solid red !important;
 }
 .lv3-empty{max-width:470px;background:#ffffffde;border:1px dashed #d8cbea;border-radius:26px;text-align:center;padding:50px 40px;box-shadow:0 20px 48px #6d5b9520}.lv3-empty-orb{margin:0 auto 18px;width:85px;height:85px;display:grid;place-items:center;border-radius:28px;background:#eee7ff;color:#8e60ef}.lv3-empty h2{margin:0 0 10px;font-size:21px}.lv3-empty p{color:#998eaa;line-height:1.6;margin:0 0 20px}.lv3-empty>button{background:#8657f1;border:none;border-radius:12px;color:#fff;padding:13px 20px;font-weight:700;display:flex;align-items:center;gap:9px;margin:0 auto 14px}.lv3-empty small{display:block;color:#a096b0}
 .lv3-bottom{min-height:50px;padding:8px 15px;display:flex;align-items:center;justify-content:space-between;gap:12px;background:#fff;border-top:1px solid #ebe7f1}.lv3-message{font-size:11px;color:#867a98;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.lv3-zoom{display:flex;align-items:center;gap:4px;flex-shrink:0}.lv3-zoom b{font-size:11px;min-width:40px;text-align:center}

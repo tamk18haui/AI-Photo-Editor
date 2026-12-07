@@ -9,3 +9,11 @@ weights/**
 !weights/README.md
 !weights/WEIGHTS.md
 !weights/**/.gitkeep
+
+# V4 generated auxiliaries, per-machine manifests, logs
+gfpgan/weights/
+.n4_models_verified.json
+
+# Local V4 smoke and temporary dependency files
+smoke/
+.requirements-mobilesam-*.txt

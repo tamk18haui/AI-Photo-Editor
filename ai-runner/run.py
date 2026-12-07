@@ -7,6 +7,8 @@ from core import config
 if __name__ == "__main__":
     # Function: Read the port from config after .env has been loaded.
     # The internal runner must never bind to a public network interface.
+    from core.hybrid_runtime import configure
+    configure()
     uvicorn.run(
         "api.routes:app",
         host="127.0.0.1",

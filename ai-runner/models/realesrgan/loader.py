@@ -5,7 +5,7 @@ from core.device import select_device
 from core.errors import RunnerError
 from core.basicsr_compat import ensure_basicsr_compat
 
-@lru_cache(maxsize=8)
+@lru_cache(maxsize=1)
 def model_for(scale: int, tile: int = 0, mode: str = "quality"):
     """Load the requested *real* x2/x4 AI model, cached by mode and tile size.
 
@@ -27,8 +27,12 @@ def model_for(scale: int, tile: int = 0, mode: str = "quality"):
             net = RRDBNet(num_in_ch=3, num_out_ch=3, num_feat=64,
                           num_block=23, num_grow_ch=32, scale=scale)
         device = select_device()
-        return RealESRGANer(scale=scale, model_path=str(path), model=net,
+        engine = RealESRGANer(scale=scale, model_path=str(path), model=net,
                             tile=tile, tile_pad=10, pre_pad=0,
-                            half=(device == "cuda"), gpu_id=0 if device == "cuda" else None)
+                            half=False, device=device)
+        if scale == 2 and mode == "quality":
+            from core.hybrid_runtime import wrap_network
+            engine.model = wrap_network(engine.model, "esr_x2")
+        return engine
     except Exception as exc:
         raise RunnerError("MODEL_LOAD_FAILED", "Real-ESRGAN dependencies or weights incompatible", 503) from exc

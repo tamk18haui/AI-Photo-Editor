@@ -124,13 +124,23 @@ def _restorer():
     try:
         ensure_basicsr_compat()
         from gfpgan import GFPGANer
-        return GFPGANer(
+        from core.hybrid_runtime import native_device, wrap_network, wrap_gfpgan, configure
+        from core.hybrid_assets import require_auxiliary
+        configure()
+        require_auxiliary()
+        import torch
+        engine = GFPGANer(
             model_path=str(ckpt),
             upscale=1,
             arch="clean",
             channel_multiplier=2,
             bg_upsampler=None,
+            device=torch.device(native_device()),
         )
+        engine.gfpgan = wrap_gfpgan(engine.gfpgan.float().eval())
+        engine.face_helper.face_det = wrap_network(engine.face_helper.face_det.float().eval(), "retinaface")
+        engine.face_helper.face_parse = wrap_network(engine.face_helper.face_parse.float().eval(), "parsenet")
+        return engine
     except RunnerError:
         raise
     except Exception as exc:

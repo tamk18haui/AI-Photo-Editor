@@ -37,6 +37,15 @@ public class FaceStudioController {
         return service.detect(request.projectId(), request.assetId());
     }
 
+    // MAKEUP_LIVE_V3: ephemeral PNG, no AI job or asset creation.
+    @PostMapping(value="/makeup-live-preview", produces="image/png")
+    public org.springframework.http.ResponseEntity<byte[]> livePreview(@Valid @RequestBody MakeupController.MakeupRequest request) {
+        return org.springframework.http.ResponseEntity.ok()
+            .cacheControl(org.springframework.http.CacheControl.noStore())
+            .contentType(org.springframework.http.MediaType.IMAGE_PNG)
+            .body(service.livePreview(request));
+    }
+
     @PostMapping("/face-regions")
     public FaceStudioService.FaceRegionMaskResponse regions(@Valid @RequestBody RegionRequest request) {
         return service.regions(request);

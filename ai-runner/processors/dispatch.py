@@ -10,7 +10,7 @@ OPERATIONS = frozenset({"upscale", "remove-background", "denoise", "auto-enhance
     "face-parsing", "face-restore", "makeup"})
 
 
-def execute(operation: str, image: Image.Image, args: dict,
+def _execute(operation: str, image: Image.Image, args: dict,
             mask: Image.Image | None = None, background: Image.Image | None = None) -> Image.Image:
     """Run a real algorithm for one request, rejecting unknown operations explicitly."""
     if operation not in OPERATIONS:
@@ -42,3 +42,8 @@ def execute(operation: str, image: Image.Image, args: dict,
     raise RunnerError("UNSUPPORTED_OPERATION", "No processor registered", 404)
 # N4_HYBRID_FULL_V3_PATCHED
 # N4_MASK_GEOMETRY_COMPAT_HOTFIX_20261016
+
+
+def execute(operation, image, args, mask=None, background=None):
+    from core.hybrid_runtime import job, family_for
+    return job(family_for(operation), _execute, operation, image, args, mask, background)
