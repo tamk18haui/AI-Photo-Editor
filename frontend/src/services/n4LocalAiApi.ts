@@ -115,8 +115,11 @@ export const n4LocalAiApi = {
     (await apiClient.post<JobReceipt>(`${BASE}/operations/remove-object`,
       { ...asset, params: { maskAssetId, method: 'LAMA' } })).data,
 
-  upscale: async (asset: AssetRef, scale: 2 | 4, tileSize = 128): Promise<JobReceipt> =>
-    (await apiClient.post<JobReceipt>('/ai/upscale', { ...asset, scale, tileSize })).data,
+  upscale: async (asset: AssetRef, scale: 2, tileSize = 128): Promise<JobReceipt> =>
+    {
+      if (scale !== 2) throw new Error('Chỉ hỗ trợ nâng cấp ảnh 2×.');
+      return (await apiClient.post<JobReceipt>('/ai/upscale', { ...asset, scale: 2, tileSize })).data;
+    },
 
   removeBackground: async (asset: AssetRef): Promise<JobReceipt> =>
     (await apiClient.post<JobReceipt>('/ai/remove-background',
@@ -180,3 +183,4 @@ export function normalizedImagePoint(
     y: Math.max(0, Math.min(1, imageY / naturalHeight)),
   };
 }
+// LUMINA_V53_X2_ONLY

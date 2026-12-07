@@ -8,6 +8,22 @@ class LocalCommandPlannerTest {
     private final LocalCommandPlanner planner = new LocalCommandPlanner(new ObjectMapper());
     private final EditPlanValidator validator = new EditPlanValidator();
 
+    @Test void upscaleOnlySupportsTwoTimes() {
+        var step = validator.validate(planner.plan("Làm nét x2")).get(0);
+        assertEquals("UPSCALE", step.tool());
+        assertEquals(2, step.arguments().path("scale").asInt());
+        assertThrows(com.aiphotoeditor.common.ApiException.class, () -> planner.plan("Làm nét x4"));
+        assertThrows(com.aiphotoeditor.common.ApiException.class, () -> planner.plan("Upscale 4x"));
+        var plan = planner.plan("Làm nét x2");
+        var args = (com.fasterxml.jackson.databind.node.ObjectNode) plan.path("steps").get(0).path("arguments");
+        args.put("scale", 4);
+        assertThrows(com.aiphotoeditor.common.ApiException.class, () -> validator.validate(plan));
+        args.put("scale", 2.9);
+        assertThrows(com.aiphotoeditor.common.ApiException.class, () -> validator.validate(plan));
+        args.put("scale", 2);
+        assertEquals(1, validator.validate(plan).size());
+    }
+
     @Test void executesMultipleExistingToolsWithoutImageApi() {
         var result = planner.plan("Xoay phải 90 độ, tăng sáng 20% rồi làm nét x2");
         assertNotNull(result);
@@ -120,3 +136,4 @@ class LocalCommandPlannerTest {
         assertNull(planner.plan("Tô son cho người bên trái"));
     }
 }
+// LUMINA_V53_X2_ONLY
