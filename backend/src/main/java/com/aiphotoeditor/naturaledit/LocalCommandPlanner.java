@@ -176,7 +176,7 @@ public class LocalCommandPlanner {
         List<int[]> quotes = new ArrayList<>();
         Matcher quoted = QUOTED.matcher(prompt);
         while (quoted.find()) quotes.add(new int[]{quoted.start(), quoted.end()});
-        Pattern separators = Pattern.compile("(?i)\\s*(?:,(?!\\d)|;|\\b(?:rồi|sau đó|và|then|and)\\b)\\s*");
+        Pattern separators = Pattern.compile("(?iU)\\s*(?:,(?!\\d)|;|\\b(?:rồi|sau đó|và|then|and)\\b)\\s*");
         Matcher boundary = separators.matcher(prompt);
         List<String> clauses = new ArrayList<>();
         int start = 0;

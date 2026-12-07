@@ -10,7 +10,7 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class ConfigRegressionTest {
     @Test
-    void refreshHashMappingMatchesTheAppliedFlywayCharColumn() throws Exception {
+    void refreshHashMappingMatchesTheDatabaseCharColumn() throws Exception {
         var hash = RefreshToken.class.getDeclaredField("tokenHash");
         assertEquals(SqlTypes.CHAR, hash.getAnnotation(JdbcTypeCode.class).value());
         assertEquals("token_hash", hash.getAnnotation(Column.class).name());
