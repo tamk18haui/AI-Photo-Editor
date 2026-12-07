@@ -6,7 +6,19 @@ import { assetApi } from '../services/assetApi';
 import { editorStateApi } from '../services/editorStateApi';
 import './layers-workspace.css';
 import { shapePath } from './shape-path-v6';
+import {photoFilter,readInk,inkPath,makeInk,inkHit} from './creative-geometry';
+import type {InkPoint,InkSettings} from './creative-geometry';
+import InkOverlay from './InkOverlay';
+import {placeStickers,readFaceSticker} from './face-sticker-geometry';
+import type {FaceDraft} from './face-sticker-geometry';
+import {FaceStickerArt} from './FaceStickerPanel';
+// LUMINA_V51_FACE_STICKER
+// LUMINA_V5_CREATIVE_COMPLETION
 import { FILTER_MAP } from './editor-presets';
+import { readHistory,packHistory } from './editor-history';
+import { cropAspect, cropGeometry, cropOutput, clampCrop } from './crop-geometry';
+import CropDialog from './CropDialog';
+import { isQuarterTurn } from './crop-frame';
 import { applyEditableCommands } from '../features/gemini/editorToolAdapter';
 import type { Step } from '../features/gemini/geminiJobsApi';
 import { geminiJobsApi } from '../features/gemini/geminiJobsApi';
@@ -15,6 +27,7 @@ export type ImageLayer = {
   z?:number;
   id: string; assetId: number; url: string; name: string;
   visible: boolean; locked: boolean; opacity: number;
+  cropX?:number; cropY?:number; cropZoom?:number; cropRatio?:string;
   x: number; y: number; width: number; rotation?:number; flipped?:boolean; preset?:string; brightness?:number; contrast?:number; saturation?:number; lux?:number; blur?:number; temperature?:number; highlights?:number;
 };
 export type Composition = { version: 1; layers: ImageLayer[] };
@@ -24,6 +37,9 @@ export type N5LayerBridge = {
   resume:()=>void;
   renderPng:()=>Promise<Blob>;
   pickImage:()=>void;
+  addFaceStickers?:(draft:FaceDraft)=>boolean;
+  addExistingImage?:(a:{assetId:number;url:string;originalFileName?:string|null;projectId:number})=>void;
+  replaceExistingImage?:(a:{assetId:number;url:string;originalFileName?:string|null;projectId:number},sourceId:number,layerId:string)=>boolean;
   pickBackground:()=>void;
   applyCommands:(steps:Step[],expectedStateVersion:number)=>Promise<void>;
   previewCommands:(steps:Step[])=>Promise<Blob>;
@@ -36,6 +52,7 @@ export function readComposition(doc: Record<string, unknown>): ImageLayer[] {
     .map(v=>({id:String(v.id),z:typeof v.z==='number'&&Number.isFinite(v.z)?v.z:undefined,assetId:Number(v.assetId),url:String(v.url),name:String(v.name || 'Layer'),
       visible:v.visible!==false,locked:v.locked===true,opacity:Math.min(100,Math.max(0,Number(v.opacity??100))),
       x:Number(v.x??0),y:Number(v.y??0),width:Math.max(5,Math.min(200,Number(v.width??100))),
+      cropX:clampCrop(Number(v.cropX??.5),0,1,.5),cropY:clampCrop(Number(v.cropY??.5),0,1,.5),cropZoom:clampCrop(Number(v.cropZoom??1),1,100,1),cropRatio:typeof v.cropRatio==='string'?v.cropRatio:undefined,
       rotation:Number(v.rotation??0),flipped:v.flipped===true,preset:String(v.preset??'original'),brightness:Number(v.brightness??100),contrast:Number(v.contrast??100),saturation:Number(v.saturation??100),lux:Number(v.lux??100),blur:Number(v.blur??0),temperature:Number(v.temperature??0),highlights:Number(v.highlights??100)}));
 }
 
@@ -50,7 +67,7 @@ function stackOrder(images:ImageLayer[],objects:CreativeLayer[]):StackEntry[]{
   return all.map((entry,i)=>({entry,z:typeof entry.layer.z==='number'&&Number.isFinite(entry.layer.z)?entry.layer.z:max+1+i})).sort((a,b)=>a.z-b.z).map(x=>x.entry);
 }
 const presets:Record<string,string> = FILTER_MAP;
-const imageFilter=(l:ImageLayer)=>`brightness(${((l.brightness??100)*(l.lux??100)/10000)*(1+((l.highlights??100)-100)/285)}) contrast(${l.contrast??100}%) saturate(${l.saturation??100}%) ${presets[l.preset??'original']??''} hue-rotate(${(l.temperature??0)/3}deg) blur(${l.blur??0}px)`;
+const imageFilter=(l:ImageLayer)=>photoFilter(l,presets);
 const imageTransform=(l:ImageLayer)=>`rotate(${l.rotation??0}deg) scaleX(${l.flipped?-1:1})`;
 
 function newLayer(asset: {assetId:number; url:string; originalFileName:string|null}, size=50): ImageLayer {
@@ -84,8 +101,8 @@ function wrapCreativeLines(ctx:CanvasRenderingContext2D,text:string,maxWidth:num
   return lines;
 }
 
-export default function LayersWorkspace(props:{projectId:number; ready:boolean; originalAssetId:number|null; originalUrl:string|null; originalName:string; makeupPreview?:{assetId:number;url:string}|null; canvasWidth:number; canvasHeight:number; sourceDocument:Record<string,unknown>|null; active:boolean;panelOpen:boolean;onRequestOriginalImage:()=>void;onStatus:(message:string)=>void;projectName:string;ratio:string;zoom:number;exportCommand:number;historyCommand:{seq:number;action:'undo'|'redo'}|null;frameCommand:{seq:number;frame:string}|null;backgroundCommand:{seq:number;type:'transparent'|'color'|'image';color?:string}|null;groupFilterCommand:{seq:number;filter:string}|null;onHistoryAvailability:(undo:boolean,redo:boolean)=>void;onZoomChange:(zoom:number)=>void;layerBridgeRef:{current:N5LayerBridge};editCommand:{seq:number;patch:object}|null;creativeCommand:{seq:number;kind:'text'|'sticker'|'shape';value:string;fontFamily?:string}|null;creativeEditCommand:{seq:number;id:string;patch:Partial<CreativeLayer>}|null;imageLayerEditCommand:{seq:number;id:string;patch:Partial<ImageLayer>}|null;onSelectImageLayer:(value:{id:string;name:string;width:number;opacity:number;locked:boolean;isBase:boolean}|null)=>void;onSelectCreativeLayer:(value:{id:string;kind:'text'|'sticker'|'shape';value:string;fontFamily:string;color:string;fontSize:number;width:number;rotation:number;opacity:number;locked:boolean}|null)=>void;onSelectBackground:(value:{type:'transparent'|'color'|'image';color:string;url?:string})=>void;onSelectGroupFilter:(filter:string)=>void;onSelectImageEdits:(value:Record<string,number|string|boolean>,asset:{assetId:number;url:string;name:string})=>void}){
-  const {projectId,ready,originalAssetId,originalUrl,originalName,canvasWidth,canvasHeight,sourceDocument,active,panelOpen,onRequestOriginalImage,onStatus,projectName,ratio,zoom,exportCommand,historyCommand,frameCommand,backgroundCommand,groupFilterCommand,onHistoryAvailability,onZoomChange,layerBridgeRef,editCommand,creativeCommand,creativeEditCommand,imageLayerEditCommand,onSelectImageLayer,onSelectCreativeLayer,onSelectBackground,onSelectGroupFilter,onSelectImageEdits}=props;
+export default function LayersWorkspace(props:{projectId:number; ready:boolean; originalAssetId:number|null; originalUrl:string|null; originalName:string; makeupPreview?:{assetId:number;url:string}|null; canvasWidth:number; canvasHeight:number; sourceDocument:Record<string,unknown>|null; active:boolean;panelOpen:boolean;onRequestOriginalImage:()=>void;onStatus:(message:string)=>void;projectName:string;ratio:string;cropMode:boolean;cropControlsHost:HTMLDivElement|null;drawingSettings:InkSettings|null;faceStickerDraft:FaceDraft|null;selectionMode:boolean;onSelectionHost:(node:HTMLDivElement|null)=>void;onCropClose:()=>void;onCropRatioChange:(ratio:string)=>void;zoom:number;exportCommand:number;historyCommand:{seq:number;action:'undo'|'redo'}|null;frameCommand:{seq:number;frame:string}|null;backgroundCommand:{seq:number;type:'transparent'|'color'|'image';color?:string}|null;groupFilterCommand:{seq:number;filter:string}|null;onHistoryAvailability:(undo:boolean,redo:boolean)=>void;onZoomChange:(zoom:number)=>void;layerBridgeRef:{current:N5LayerBridge};editCommand:{seq:number;patch:object}|null;creativeCommand:{seq:number;kind:'text'|'sticker'|'shape';value:string;fontFamily?:string}|null;creativeEditCommand:{seq:number;id:string;patch:Partial<CreativeLayer>}|null;imageLayerEditCommand:{seq:number;id:string;patch:Partial<ImageLayer>}|null;onSelectImageLayer:(value:{id:string;name:string;width:number;opacity:number;locked:boolean;isBase:boolean}|null)=>void;onSelectCreativeLayer:(value:{id:string;kind:'text'|'sticker'|'shape';value:string;fontFamily:string;color:string;fontSize:number;width:number;rotation:number;opacity:number;locked:boolean}|null)=>void;onSelectBackground:(value:{type:'transparent'|'color'|'image';color:string;url?:string})=>void;onSelectGroupFilter:(filter:string)=>void;onSelectImageEdits:(value:Record<string,number|string|boolean>,asset:{assetId:number;url:string;name:string})=>void}){
+  const {projectId,ready,originalAssetId,originalUrl,originalName,canvasWidth,canvasHeight,sourceDocument,active,panelOpen,onRequestOriginalImage,onStatus,projectName,ratio,cropMode,cropControlsHost,drawingSettings,faceStickerDraft,selectionMode,onSelectionHost,onCropClose,onCropRatioChange,zoom,exportCommand,historyCommand,frameCommand,backgroundCommand,groupFilterCommand,onHistoryAvailability,onZoomChange,layerBridgeRef,editCommand,creativeCommand,creativeEditCommand,imageLayerEditCommand,onSelectImageLayer,onSelectCreativeLayer,onSelectBackground,onSelectGroupFilter,onSelectImageEdits}=props;
   const [layers,setLayers]=useState<ImageLayer[]>([]);
   const [selected,setSelected]=useState<string|null>(null);
   const [creative,setCreative]=useState<CreativeLayer[]>([]);
@@ -100,9 +117,8 @@ export default function LayersWorkspace(props:{projectId:number; ready:boolean; 
   const spaceDown=useRef(false);
   const [spaceHeld,setSpaceHeld]=useState(false);
   const nativeResolution=true;
-  const [nativeAspect,setNativeAspect]=useState<number|null>(null);
   const [nativePixels,setNativePixels]=useState<{width:number;height:number}|null>(null);
-  const resizeRef=useRef<{id:string;kind:'image'|'creative';clientX:number;width:number}|null>(null);
+  const resizeRef=useRef<{id:string;kind:'image'|'creative';clientX:number;width:number;recorded?:boolean}|null>(null);
   const [historyPast,setHistoryPast]=useState<string[]>([]);
   const [historyFuture,setHistoryFuture]=useState<string[]>([]);
   const lastHistory=useRef({key:'',time:0});
@@ -140,16 +156,18 @@ export default function LayersWorkspace(props:{projectId:number; ready:boolean; 
   useEffect(()=>{onSelectBackground({type:background.type,color:background.color,url:background.url});},[background.type,background.color,background.url]);
 
   const stageRef=useRef<HTMLDivElement>(null);
-  const dragRef=useRef<{id:string;x:number;y:number;startX:number;startY:number}|null>(null);
+  const dragRef=useRef<{id:string;x:number;y:number;startX:number;startY:number;recorded?:boolean}|null>(null);
   const writeQueue=useRef<Promise<void>>(Promise.resolve());
   const suspended=useRef(false);
   const pendingSaveTimer=useRef<number|null>(null);
   const prevFingerprint=useRef('');
+  const prevHistory=useRef('');
   const prevBg=useRef('');
   const prevCreative=useRef('');
   const prevFrame=useRef('none');
   const prevGroupFilter=useRef('original');
   const current=layers.find(l=>l.id===selected)||null;
+  useEffect(()=>{if(!hydrated||selected||creativeSelected||!layers.length)return;const target=layers.find(l=>l.visible&&!l.locked)??layers.find(l=>l.visible);if(target)setSelected(target.id);},[hydrated,layers,selected,creativeSelected]);
   const stack=stackOrder(layers,creative);
   const rank=(id:string)=>stack.findIndex(e=>e.layer.id===id)+1;
   useEffect(()=>{
@@ -169,7 +187,7 @@ export default function LayersWorkspace(props:{projectId:number; ready:boolean; 
   const restoreSnapshot=(json:string)=>{
     try{const data=JSON.parse(json) as {layers:ImageLayer[];creative:CreativeLayer[];background:typeof background;frame:string;groupFilter?:string};
       setLayers(data.layers);setCreative(data.creative);setBackground(data.background);setFrame(data.frame);setGroupFilter(data.groupFilter??'original');
-      setSelected(null);setCreativeSelected(null);setEditingInline(null);
+      setSelected(prev=>data.layers.some(l=>l.id===prev)?prev:(data.layers.find(l=>l.visible&&l.x===0&&l.y===0&&l.width===100)?.id??null));setCreativeSelected(null);setEditingInline(null);
     }catch(err){console.error('Cannot restore layer snapshot',err);}
   };
   const undoLayer=()=>{
@@ -229,10 +247,11 @@ export default function LayersWorkspace(props:{projectId:number; ready:boolean; 
     e.preventDefault();onZoomChange(Math.min(1600,Math.max(50,zoom+(e.deltaY<0?4:-4))));
   };
   const startResize=(e:PointerEvent<HTMLButtonElement>,id:string,kind:'image'|'creative',width:number)=>{
-    e.stopPropagation();e.preventDefault();e.currentTarget.setPointerCapture(e.pointerId);recordHistory('resize-'+id);resizeRef.current={id,kind,clientX:e.clientX,width};
+    e.stopPropagation();e.preventDefault();e.currentTarget.setPointerCapture(e.pointerId);resizeRef.current={id,kind,clientX:e.clientX,width};
   };
   const moveResize=(e:PointerEvent<HTMLButtonElement>)=>{
-    const value=resizeRef.current,rect=stageRef.current?.getBoundingClientRect();if(!value||!rect)return;
+    const value=resizeRef.current,rect=stageRef.current?.getBoundingClientRect();if(!value||!rect||rect.width<=0)return;
+    if(!value.recorded){if(Math.abs(e.clientX-value.clientX)<1)return;recordHistory('resize-'+value.id+'-'+Date.now());value.recorded=true;}
     const next=Math.min(200,Math.max(5,value.width+(e.clientX-value.clientX)/rect.width*100));
     if(value.kind==='image')setLayers(items=>items.map(l=>l.id===value.id?{...l,width:next}:l));
     else setCreative(items=>items.map(l=>l.id===value.id?{...l,width:next,...(l.kind==='sticker'?{fontSize:Math.max(10,Math.min(500,l.fontSize*next/Math.max(5,l.width)))}:{})}:l));
@@ -251,22 +270,43 @@ export default function LayersWorkspace(props:{projectId:number; ready:boolean; 
   const topImageUrl=primaryPhoto?.url||null;
   const hasBasePhoto=(l:ImageLayer)=>primaryPhoto?.id===l.id&&fullFrame(l);
   useEffect(()=>{
-    if(!topImageUrl){setNativeAspect(null);setNativePixels(null);return;}
-    let current=true;
+    if(!topImageUrl){setNativePixels(null);return;}
+    let current=true;setNativePixels(null);
     void loadImage(topImageUrl).then(img=>{
       if(!current)return;
       setNativePixels({width:img.naturalWidth,height:img.naturalHeight});
-      setNativeAspect(img.naturalWidth/Math.max(1,img.naturalHeight));
-    }).catch(()=>{if(current){setNativeAspect(null);setNativePixels(null);}});
+    }).catch(()=>{if(current)setNativePixels(null);});
     return()=>{current=false;};
   },[topImageUrl]);
-  const aspect=ratio==='Tự do'?(nativeAspect||Math.max(1,canvasWidth)/Math.max(1,canvasHeight)):(
-    /^\d+:\d+$/.test(ratio)?Number(ratio.split(':')[0])/Number(ratio.split(':')[1]):Math.max(1,canvasWidth)/Math.max(1,canvasHeight));
+  const effectiveRatio=primaryPhoto?.cropRatio??ratio;
+  const aspect=nativePixels&&primaryPhoto?cropAspect(effectiveRatio,nativePixels.width,nativePixels.height,primaryPhoto.rotation):
+    cropAspect(effectiveRatio,canvasWidth||1024,canvasHeight||1024);
+  const baseCropGeometry=nativePixels&&primaryPhoto&&hasBasePhoto(primaryPhoto)?cropGeometry(nativePixels.width,nativePixels.height,aspect,1,primaryPhoto):null;
+  useEffect(()=>{if(hydrated&&primaryPhoto)onCropRatioChange(effectiveRatio);},[effectiveRatio,primaryPhoto?.id,hydrated]);
+  const patchCrop=(patch:Partial<ImageLayer>,key:string)=>{
+    if(!primaryPhoto||!hasBasePhoto(primaryPhoto)||primaryPhoto.locked||!hydrated)return;
+    if(Object.entries(patch).every(([k,v])=>primaryPhoto[k as keyof ImageLayer]===v))return;
+    recordHistory(key);setLayers(items=>items.map(l=>l.id===primaryPhoto.id?{...l,...patch}:l));
+  };
+  const cropStyle=(l:ImageLayer)=>{
+    if(!baseCropGeometry)return {};
+    const g=baseCropGeometry;
+    return {left:'50%',top:'50%',width:`${g.drawWidth/aspect*100}%`,height:`${g.drawHeight*100}%`,objectFit:'fill' as const,
+      transform:`translate(-50%,-50%) ${imageTransform(l)} translate(${g.offsetX/g.drawWidth*100}%,${g.offsetY/g.drawHeight*100}%)`};
+  };
   const selectImage=(l:ImageLayer)=>{setCreativeSelected(null);setSelected(l.id);onSelectImageEdits({rotation:l.rotation??0,flipped:l.flipped??false,brightness:l.brightness??100,contrast:l.contrast??100,saturation:l.saturation??100,lux:l.lux??100,blur:l.blur??0,temperature:l.temperature??0,highlights:l.highlights??100},{assetId:l.assetId,url:l.url,name:l.name});};
+  useEffect(()=>{if(!hydrated||!current)return;
+    onSelectImageEdits({rotation:current.rotation??0,flipped:current.flipped??false,brightness:current.brightness??100,contrast:current.contrast??100,saturation:current.saturation??100,lux:current.lux??100,blur:current.blur??0,temperature:current.temperature??0,highlights:current.highlights??100},{assetId:current.assetId,url:current.url,name:current.name});
+  },[hydrated,current?.id,current?.assetId,current?.url,current?.name,current?.rotation,current?.flipped,current?.brightness,current?.contrast,current?.saturation,current?.lux,current?.blur,current?.temperature,current?.highlights]);
   useEffect(()=>{if(!editCommand||lastEditSeq.current===editCommand.seq||!hydrated)return;lastEditSeq.current=editCommand.seq;
+    const ratioPatch=(editCommand.patch as {ratio?:unknown}).ratio;
+    if(typeof ratioPatch==='string'){
+      if(!primaryPhoto||!hasBasePhoto(primaryPhoto)||primaryPhoto.locked){onStatus('Hãy chọn ảnh chính chưa khóa trước khi cắt.');return;}
+      patchCrop({cropRatio:ratioPatch},'crop-ratio-'+Date.now());return;
+    }
     if(!selected)return;
     const patch=Object.fromEntries(Object.entries(editCommand.patch).filter(([key])=>['rotation','flipped','preset','brightness','contrast','saturation','lux','blur','temperature','highlights'].includes(key)));
-    if(Object.keys(patch).length){recordHistory('image-edits');setLayers(prev=>prev.map(l=>l.id===selected&&!l.locked?{...l,...patch}:l));}
+    if(current&&!current.locked&&Object.keys(patch).some(k=>current[k as keyof ImageLayer]!==patch[k])){recordHistory('image-edits-'+Object.keys(patch).sort().join(','));setLayers(prev=>prev.map(l=>l.id===selected&&!l.locked?{...l,...patch}:l));}
   },[editCommand,selected,hydrated]);
   useEffect(()=>{if(!creativeCommand||lastCreativeSeq.current===creativeCommand.seq||!hydrated)return;lastCreativeSeq.current=creativeCommand.seq;
     const item:CreativeLayer={id:`creative-${creativeCommand.seq}`,kind:creativeCommand.kind,value:creativeCommand.value,name:creativeCommand.kind==='text'?'Văn bản':creativeCommand.kind==='shape'?'Hình khối':'Sticker',x:35,y:35,width:creativeCommand.kind==='text'?45:20,fontSize:creativeCommand.kind==='sticker'?64:42,color:'#22283b',rotation:0,visible:true,locked:false,opacity:100,fontFamily:creativeCommand.fontFamily||'Arial'};
@@ -285,7 +325,10 @@ export default function LayersWorkspace(props:{projectId:number; ready:boolean; 
   useEffect(()=>{
     if(!ready||!sourceDocument)return;
     const existing=readComposition(sourceDocument);
-    const initial=existing.length?existing:(originalAssetId&&originalUrl?[newLayer({assetId:originalAssetId,url:originalUrl,originalFileName:originalName},100)]:[]);
+    const editor=isObj(sourceDocument.n1Editor)?sourceDocument.n1Editor:{};
+    const legacyEdits=isObj(editor.edits)?editor.edits:{};
+    const legacyRatio=typeof legacyEdits.ratio==='string'?legacyEdits.ratio:'Tự do';
+    const initial=(existing.length?existing:(originalAssetId&&originalUrl?[newLayer({assetId:originalAssetId,url:originalUrl,originalFileName:originalName},100)]:[])).map(l=>({...l,cropRatio:l.cropRatio??legacyRatio}));
     setLayers(initial);setSelected(initial.find(l=>l.assetId===originalAssetId)?.id||initial.at(-1)?.id||null);prevFingerprint.current=JSON.stringify(existing);
     const composition=isObj(sourceDocument.n1Composition)?sourceDocument.n1Composition:{};
     const savedCreative=Array.isArray(composition.creative)?composition.creative.filter(isObj).filter(v=>['text','shape','sticker'].includes(String(v.kind))).map(v=>({...v,id:String(v.id),kind:String(v.kind),value:String(v.value??''),name:String(v.name??''),x:Number(v.x??25),y:Number(v.y??25),width:Number(v.width??35),fontSize:Number(v.fontSize??42),color:String(v.color??'#ffffff'),rotation:Number(v.rotation??0),visible:v.visible!==false,locked:v.locked===true,opacity:Number(v.opacity??100),fontFamily:String(v.fontFamily??'Arial')}) as CreativeLayer):[];
@@ -296,41 +339,37 @@ export default function LayersWorkspace(props:{projectId:number; ready:boolean; 
     if(isObj(bg)) setBackground({type:bg.type==='color'||bg.type==='image'?bg.type:'transparent',color:typeof bg.color==='string'?bg.color:'#ffffff',url:typeof bg.url==='string'?bg.url:'',assetId:typeof bg.assetId==='number'?bg.assetId:null});
 
     prevBg.current=JSON.stringify(isObj(sourceDocument.n1Composition)?sourceDocument.n1Composition.background??null:null);
-    setHistoryPast([]);setHistoryFuture([]);setPan({x:0,y:0});setHydrated(true);
+    const savedHistory=isObj(composition.editorHistory)?composition.editorHistory:{};
+    const savedPast=readHistory(savedHistory.past),savedFuture=readHistory(savedHistory.future);
+    setHistoryPast(savedPast);setHistoryFuture(savedFuture);prevHistory.current=JSON.stringify(packHistory(savedPast,savedFuture));setPan({x:0,y:0});setHydrated(true);
   // Hydrate only when opening a different project, not every time n1Editor autosaves.
   // eslint-disable-next-line react-hooks/exhaustive-deps
   },[projectId,ready]);
+  const persistComposition=async()=>{
+    if(!ready||!hydrated)return;
+    const snapshot=layers.map(l=>({...l})),bg={...background},cre=creative.map(c=>({...c}));
+    const history=packHistory(historyPast,historyFuture);
+    const fp=JSON.stringify(snapshot),bgFp=JSON.stringify(bg),creFp=JSON.stringify(cre),histFp=JSON.stringify(history);
+    const next=writeQueue.current.catch(()=>{}).then(async()=>{
+      if(fp===prevFingerprint.current&&bgFp===prevBg.current&&creFp===prevCreative.current&&frame===prevFrame.current&&groupFilter===prevGroupFilter.current&&histFp===prevHistory.current)return;
+      await editorStateApi.update(projectId,latest=>({...latest,n1Composition:{...(isObj(latest.n1Composition)?latest.n1Composition:{}),version:1,layers:snapshot,background:bg,creative:cre,frame,groupFilter,editorHistory:history}}));
+      prevFingerprint.current=fp;prevBg.current=bgFp;prevCreative.current=creFp;prevFrame.current=frame;prevGroupFilter.current=groupFilter;prevHistory.current=histFp;
+    });
+    writeQueue.current=next;await next;
+  };
+  const latestPersist=useRef(persistComposition);latestPersist.current=persistComposition;
   useEffect(()=>{
     if(!ready||!hydrated||suspended.current)return;
-    const fingerprint=JSON.stringify(layers);
-    if(fingerprint===prevFingerprint.current && JSON.stringify(background)===prevBg.current && JSON.stringify(creative)===prevCreative.current && frame===prevFrame.current && groupFilter===prevGroupFilter.current)return;
+    if(JSON.stringify(layers)===prevFingerprint.current&&JSON.stringify(background)===prevBg.current&&JSON.stringify(creative)===prevCreative.current&&frame===prevFrame.current&&groupFilter===prevGroupFilter.current&&JSON.stringify(packHistory(historyPast,historyFuture))===prevHistory.current)return;
     setSaveStatus('Đang chờ lưu...');
-    const timer=window.setTimeout(()=>{
-      const snapshot=layers.map(l=>({...l}));
-      const bgSnapshot={...background};
-      const filterSnapshot=groupFilter;
-      const creativeSnapshot=creative.map(v=>({...v}));
-      const next=writeQueue.current.catch(()=>{}).then(async()=>{
-        const latest=await editorStateApi.load(projectId);
-        await editorStateApi.save(projectId,{...latest,n1Composition:{...(isObj(latest.n1Composition)?latest.n1Composition:{}),version:1,layers:snapshot,background:bgSnapshot,creative:creativeSnapshot,frame,groupFilter:filterSnapshot}});
-        prevFingerprint.current=JSON.stringify(snapshot);prevBg.current=JSON.stringify(bgSnapshot);prevCreative.current=JSON.stringify(creativeSnapshot);prevFrame.current=frame;prevGroupFilter.current=filterSnapshot;
-      });
-      writeQueue.current=next;
-      setSaveStatus('Đang lưu...');
-      void next.then(()=>setSaveStatus('Đã lưu thay đổi')).catch(()=>setSaveStatus('Chưa lưu được các lớp — hãy thử lại'));
-    },850);pendingSaveTimer.current=timer;
+    const timer=window.setTimeout(()=>{pendingSaveTimer.current=null;if(suspended.current)return;setSaveStatus('Đang lưu...');void latestPersist.current().then(()=>setSaveStatus('Đã lưu thay đổi')).catch(()=>setSaveStatus('Chưa lưu được các lớp — hãy thử lại'));},850);
+    pendingSaveTimer.current=timer;
     return ()=>{window.clearTimeout(timer);if(pendingSaveTimer.current===timer)pendingSaveTimer.current=null;};
-  },[layers,background,creative,frame,groupFilter,projectId,ready,hydrated]);
-  // Flush composition before N4 Attach; this prevents an in-flight debounce write
-  // from overwriting the AI result's new layer during the following reload.
+  },[layers,background,creative,frame,groupFilter,historyPast,historyFuture,projectId,ready,hydrated]);
   const flushLayers=async()=>{
     if(!ready||!hydrated)return;
     if(pendingSaveTimer.current){window.clearTimeout(pendingSaveTimer.current);pendingSaveTimer.current=null;}
-    await writeQueue.current.catch(()=>{});
-    const snapshot=layers.map(l=>({...l})),bg={...background},cre=creative.map(c=>({...c}));
-    const latest=await editorStateApi.load(projectId);
-    await editorStateApi.save(projectId,{...latest,n1Composition:{...(isObj(latest.n1Composition)?latest.n1Composition:{}),version:1,layers:snapshot,background:bg,creative:cre,frame,groupFilter}});
-    prevFingerprint.current=JSON.stringify(snapshot);prevBg.current=JSON.stringify(bg);prevCreative.current=JSON.stringify(cre);prevFrame.current=frame;prevGroupFilter.current=groupFilter;
+    await latestPersist.current();
   };
   /** N5 Tool Adapter: one atomic N1 composition write, retaining editable layers and Undo. */
   const applyN5Commands=async(steps:Step[],expectedStateVersion:number)=>{
@@ -345,9 +384,9 @@ export default function LayersWorkspace(props:{projectId:number; ready:boolean; 
     const composition=isObj(latest.n1Composition)?latest.n1Composition:{};
     await editorStateApi.save(projectId,{...latest,n1Composition:{...composition,version:1,
       layers:next.layers,creative:next.creative,background:next.background,
-      frame:next.frame,groupFilter:next.groupFilter}},expectedStateVersion);
+      frame:next.frame,groupFilter:next.groupFilter,editorHistory:packHistory([...historyPast,snapshotRef.current],[])}},expectedStateVersion);
     // The persisted write succeeded; now publish one undoable N1 editor operation.
-    recordHistory('n5-'+Date.now());
+    recordHistory('n5-'+Date.now());prevHistory.current=JSON.stringify(packHistory([...historyPast,snapshotRef.current],[]));
     setLayers(next.layers);setCreative(next.creative);setBackground(next.background);
     setFrame(next.frame);setGroupFilter(next.groupFilter);
     prevFingerprint.current=JSON.stringify(next.layers);
@@ -357,12 +396,28 @@ export default function LayersWorkspace(props:{projectId:number; ready:boolean; 
     prevGroupFilter.current=next.groupFilter;
     onStatus(`Đã thực hiện ${steps.length} thao tác bằng công cụ Editor, giữ nguyên các layer và Undo/Redo.`);
   };
-  layerBridgeRef.current={flush:flushLayers,prepare:async()=>{suspended.current=true;await flushLayers();},resume:()=>{suspended.current=false;},renderPng:()=>exportPng(false),pickImage:()=>fileRef.current?.click(),pickBackground:()=>backgroundRef.current?.click(),applyCommands:applyN5Commands,
+  const facePlacementFor=(draft:FaceDraft|null)=>{
+    if(!draft||!hydrated||!ready||!current||current.locked||!current.visible||draft.projectId!==projectId||draft.assetId!==current.assetId||draft.layerId!==current.id)return [];
+    return placeStickers(draft,current,aspect,hasBasePhoto(current));
+  };
+  const facePlacements=facePlacementFor(faceStickerDraft);
+  const addFaceStickers=(draft:FaceDraft)=>{
+    const placements=facePlacementFor(draft);if(!placements.length)return false;
+    const ranks=new Map(stack.map((entry,i)=>[entry.layer.id,i]));
+    const next:CreativeLayer[]=placements.map((v,i)=>({id:`face-${Date.now()}-${i}-${Math.random().toString(36).slice(2,8)}`,kind:'shape',value:v.value,name:`${v.name} · Mặt ${v.faceIndex+1}`,x:v.x,y:v.y,width:v.width,rotation:v.rotation,opacity:v.opacity,color:'#ffffff',fontSize:42,visible:true,locked:false,z:stack.length+i}));
+    recordHistory('face-sticker-'+Date.now());
+    setLayers(v=>v.map(l=>({...l,z:ranks.get(l.id)??l.z})));
+    setCreative(v=>[...v.map(l=>({...l,z:ranks.get(l.id)??l.z})),...next]);
+    onStatus(`Đã thêm ${next.length} hiệu ứng khuôn mặt.`);return true;
+  };
+  layerBridgeRef.current={addFaceStickers,flush:flushLayers,prepare:async()=>{suspended.current=true;await flushLayers();},resume:()=>{suspended.current=false;},renderPng:()=>exportPng(false),pickImage:()=>fileRef.current?.click(),pickBackground:()=>backgroundRef.current?.click(),applyCommands:applyN5Commands,
+    addExistingImage:a=>{if(!hydrated||!ready||a.projectId!==projectId)return;const l=newLayer({assetId:a.assetId,url:a.url,originalFileName:a.originalFileName??null},layers.length?50:100);recordHistory('library-'+Date.now());const ranks=new Map(stack.map((e,i)=>[e.layer.id,i]));l.z=stack.length;setLayers(v=>[...v.map(x=>({...x,z:ranks.get(x.id)??x.z})),l]);setCreative(v=>v.map(x=>({...x,z:ranks.get(x.id)??x.z})));selectImage(l);onStatus('Đã thêm ảnh từ thư viện.');},
+    replaceExistingImage:(a,sourceId,layerId)=>{if(!hydrated||a.projectId!==projectId||!current||current.locked||!current.visible||current.assetId!==sourceId||current.id!==layerId)return false;const l={...current,assetId:a.assetId,url:a.url,name:a.originalFileName??current.name};recordHistory('face-reshape-'+Date.now());setLayers(v=>v.map(x=>x.id===l.id?l:x));selectImage(l);return true;},
     previewCommands:(steps)=>exportPng(false,applyEditableCommands({layers,creative,background,frame,groupFilter},steps,selected))};
   // When the first image is uploaded after an initially empty Project, seed the canvas.
   useEffect(()=>{
     if(!hydrated||!ready||!originalAssetId||!originalUrl)return;
-    setLayers(items=>items.length?items:[newLayer({assetId:originalAssetId,url:originalUrl,originalFileName:originalName},100)]);
+    setLayers(items=>items.length?items:[{...newLayer({assetId:originalAssetId,url:originalUrl,originalFileName:originalName},100),cropRatio:'Tự do'}]);
   },[hydrated,ready,originalAssetId,originalUrl,originalName]);
   const update=(id:string,patch:Partial<ImageLayer>)=>{if(layers.find(l=>l.id===id)?.locked && patch.locked===undefined && patch.visible===undefined)return;recordHistory('layer-'+id);setLayers(items=>items.map(l=>l.id===id?{...l,...patch}:l));};
   useEffect(()=>{
@@ -395,30 +450,27 @@ export default function LayersWorkspace(props:{projectId:number; ready:boolean; 
   const deleteLayer=(id:string)=>{recordHistory('delete-layer');setLayers(v=>v.filter(l=>l.id!==id));setSelected(v=>v===id?null:v);setDeleteTarget(null);};
   const onDragStart=(e:PointerEvent<HTMLElement>,layer:ImageLayer)=>{
     if(layer.locked){selectImage(layer);return;}if(hasBasePhoto(layer)){selectImage(layer);return;}e.preventDefault();e.currentTarget.setPointerCapture(e.pointerId);
-    recordHistory('drag-image');dragRef.current={id:layer.id,x:e.clientX,y:e.clientY,startX:layer.x,startY:layer.y};selectImage(layer);
+    dragRef.current={id:layer.id,x:e.clientX,y:e.clientY,startX:layer.x,startY:layer.y};selectImage(layer);
   };
   const onDragMove=(e:PointerEvent<HTMLElement>)=>{
-    const d=dragRef.current,rect=stageRef.current?.getBoundingClientRect();if(!d||!rect)return;
+    const d=dragRef.current,rect=stageRef.current?.getBoundingClientRect();if(!d||!rect||rect.width<=0||rect.height<=0)return;
+    if(!d.recorded){if(Math.hypot(e.clientX-d.x,e.clientY-d.y)<1)return;recordHistory('drag-image-'+Date.now());d.recorded=true;}
     setLayers(items=>items.map(l=>l.id===d.id?{...l,x:d.startX+(e.clientX-d.x)/rect.width*100,y:d.startY+(e.clientY-d.y)/rect.height*100}:l));
   };
-  const creativeDragRef=useRef<{id:string;x:number;y:number;startX:number;startY:number}|null>(null);
-  const dragCreativeStart=(e:PointerEvent<HTMLDivElement>,l:CreativeLayer)=>{if(l.locked){setSelected(null);setCreativeSelected(l.id);return;}e.preventDefault();e.currentTarget.setPointerCapture(e.pointerId);recordHistory('drag-creative');creativeDragRef.current={id:l.id,x:e.clientX,y:e.clientY,startX:l.x,startY:l.y};setSelected(null);setCreativeSelected(l.id);};
-  const dragCreativeMove=(e:PointerEvent<HTMLDivElement>)=>{const d=creativeDragRef.current,rect=stageRef.current?.getBoundingClientRect();if(!d||!rect)return;setCreative(items=>items.map(l=>l.id===d.id?{...l,x:d.startX+(e.clientX-d.x)/rect.width*100,y:d.startY+(e.clientY-d.y)/rect.height*100}:l));};
+  const creativeDragRef=useRef<{id:string;x:number;y:number;startX:number;startY:number;recorded?:boolean}|null>(null);
+  const dragCreativeStart=(e:PointerEvent<HTMLDivElement>,l:CreativeLayer)=>{if(l.locked){setSelected(null);setCreativeSelected(l.id);return;}e.preventDefault();e.currentTarget.setPointerCapture(e.pointerId);creativeDragRef.current={id:l.id,x:e.clientX,y:e.clientY,startX:l.x,startY:l.y};setSelected(null);setCreativeSelected(l.id);};
+  const dragCreativeMove=(e:PointerEvent<HTMLDivElement>)=>{const d=creativeDragRef.current,rect=stageRef.current?.getBoundingClientRect();if(!d||!rect||rect.width<=0||rect.height<=0)return;if(!d.recorded){if(Math.hypot(e.clientX-d.x,e.clientY-d.y)<1)return;recordHistory('drag-creative-'+Date.now());d.recorded=true;}setCreative(items=>items.map(l=>l.id===d.id?{...l,x:d.startX+(e.clientX-d.x)/rect.width*100,y:d.startY+(e.clientY-d.y)/rect.height*100}:l));};
   const move=(id:string,delta:number)=>{
     const copy=stackOrder(layers,creative),index=copy.findIndex(e=>e.layer.id===id),at=index+delta;
     if(index<0||at<0||at>=copy.length||copy[index].layer.locked)return;
-    recordHistory('order');[copy[index],copy[at]]=[copy[at],copy[index]];
+    recordHistory('order-'+Date.now());[copy[index],copy[at]]=[copy[at],copy[index]];
     const ranks=new Map(copy.map((e,i)=>[e.layer.id,i]));
     setLayers(v=>v.map(l=>({...l,z:ranks.get(l.id)})));setCreative(v=>v.map(l=>({...l,z:ranks.get(l.id)})));
   };
   const outputPixels=(()=>{
     if(!nativePixels||!primaryPhoto)return null;
-    let w=nativePixels.width,h=nativePixels.height;
-    if(ratio!=='Tự do'){
-      if(w/h>aspect)w=Math.max(1,Math.round(h*aspect));
-      else h=Math.max(1,Math.round(w/aspect));
-    }
-    return {width:w,height:h};
+    if(!hasBasePhoto(primaryPhoto))return {width:Math.max(1,canvasWidth||1024),height:Math.max(1,Math.round((canvasWidth||1024)/aspect))};
+    return cropOutput(nativePixels.width,nativePixels.height,aspect,primaryPhoto);
   })();
   const zoomToNativePixels=()=>{
     if(!nativePixels||!stageRef.current){onStatus('Chưa đọc được pixel gốc để xem tỷ lệ 1:1.');return;}
@@ -435,18 +487,11 @@ export default function LayersWorkspace(props:{projectId:number; ready:boolean; 
     if(!renderLayers.length&&!renderCreative.length)throw new Error('Không có lớp ảnh để kết xuất');setBusy(true);
     try{
       let w=Math.max(1,canvasWidth||1024),h=Math.max(1,Math.round(w/aspect));
-      // The photo sets output pixels even when text, frames, or other layers exist.
-      // Crop the original pixels to the chosen aspect: no blank margins or upscaling.
-      if(nativeResolution&&renderLayers.length){
-        const photo=primaryPhoto&&hasBasePhoto(primaryPhoto)?primaryPhoto:null;
-        if(photo){
-          const actual=await loadImage(photo.url);
-          w=actual.naturalWidth;h=actual.naturalHeight;
-          if(ratio!=='Tự do'){
-            if(w/h>aspect)w=Math.max(1,Math.round(h*aspect));
-            else h=Math.max(1,Math.round(w/aspect));
-          }
-        }
+      const renderPhoto=renderLayers.find(l=>l.id===primaryPhoto?.id&&fullFrame(l));
+      if(nativeResolution&&renderPhoto){
+        const actual=await loadImage(renderPhoto.url);
+        const renderAspect=cropAspect(renderPhoto.cropRatio??effectiveRatio,actual.naturalWidth,actual.naturalHeight,renderPhoto.rotation);
+        ({width:w,height:h}=cropOutput(actual.naturalWidth,actual.naturalHeight,renderAspect,renderPhoto));
       }
       if(w*h>80000000)throw new Error('Export size exceeds 80 megapixels');
       const canvas=document.createElement('canvas');canvas.width=w;canvas.height=h;
@@ -461,18 +506,22 @@ export default function LayersWorkspace(props:{projectId:number; ready:boolean; 
        if(entry.kind==='image'){const l=entry.layer;
         const img=await loadImage(l.url);ctx.globalAlpha=l.opacity/100;
         const dw=w*l.width/100,dh=dw*img.naturalHeight/img.naturalWidth;
-        ctx.save();ctx.translate(w*l.x/100+dw/2,h*l.y/100+dh/2);ctx.rotate((l.rotation??0)*Math.PI/180);ctx.scale(l.flipped?-1:1,1);ctx.filter=imageFilter(l);
-        if (hasBasePhoto(l)) {
-          const sourceAspect=img.naturalWidth/img.naturalHeight;let sx=0,sy=0,sw=img.naturalWidth,sh=img.naturalHeight;
-          if(sourceAspect>aspect){sw=img.naturalHeight*aspect;sx=(img.naturalWidth-sw)/2;}
-          else if(sourceAspect<aspect){sh=img.naturalWidth/aspect;sy=(img.naturalHeight-sh)/2;}
-          ctx.drawImage(img,sx,sy,sw,sh,-dw/2,-h/2,dw,h);
-        } else ctx.drawImage(img,-dw/2,-dh/2,dw,dh);
+        ctx.save();ctx.filter=imageFilter(l);
+        if (l.id===renderPhoto?.id&&hasBasePhoto(l)) {
+          const g=cropGeometry(img.naturalWidth,img.naturalHeight,w,h,l);
+          ctx.translate(w/2,h/2);ctx.rotate(g.angle);ctx.scale(l.flipped?-1:1,1);
+          ctx.drawImage(img,g.offsetX-g.drawWidth/2,g.offsetY-g.drawHeight/2,g.drawWidth,g.drawHeight);
+        } else {
+          ctx.translate(w*l.x/100+dw/2,h*l.y/100+dh/2);ctx.rotate((l.rotation??0)*Math.PI/180);ctx.scale(l.flipped?-1:1,1);
+          ctx.drawImage(img,-dw/2,-dh/2,dw,dh);
+        }
         ctx.restore();
        }else{const l=entry.layer;ctx.save();ctx.globalAlpha=l.opacity/100;
         ctx.translate(w*l.x/100,h*l.y/100);ctx.rotate(l.rotation*Math.PI/180);ctx.fillStyle=l.color;
         if(l.kind==='text'||l.kind==='sticker'){const font=Math.round(l.fontSize*w/1024);ctx.font=`${l.kind==='text'?'bold ':''}${font}px "${(l.fontFamily||'Arial').replaceAll('\"','')}", sans-serif`;ctx.textBaseline='top';const wrapped=wrapCreativeLines(ctx,l.value,Math.max(10,w*l.width/100));for(const [i,line] of wrapped.entries())ctx.fillText(line,0,i*font*1.48);}
-        else {const size=w*l.width/100;ctx.strokeStyle=l.color;ctx.lineWidth=3;ctx.lineJoin='round';ctx.lineCap='round';ctx.scale(size/100,size/100);ctx.stroke(new Path2D(shapePath(l.value)));}
+        else {const size=w*l.width/100;const ink=readInk(l.value);const face=readFaceSticker(l.value);ctx.scale(size/100,size/100);ctx.lineJoin='round';ctx.lineCap='round';
+          if(face){for(const part of face.parts){const path=new Path2D(part.d);if(part.fill!=='none'){ctx.fillStyle=part.fill;ctx.fill(path,'evenodd');}if(part.stroke&&part.stroke!=='none'){ctx.strokeStyle=part.stroke;ctx.lineWidth=part.sw??2;ctx.stroke(path);}}}
+          else {ctx.strokeStyle=l.color;ctx.lineWidth=ink?.stroke??3;ctx.stroke(new Path2D(ink?inkPath(ink.points):shapePath(l.value)));}}
          ctx.restore();}}
        ctx.globalAlpha=1;
        // Template frame is drawn AFTER the image stack so export matches the preview.
@@ -520,23 +569,29 @@ export default function LayersWorkspace(props:{projectId:number; ready:boolean; 
   useEffect(()=>{if(!exportCommand||exportCommand===lastExportSeq.current||!hydrated)return;lastExportSeq.current=exportCommand;void exportPng().catch(()=>{});
   // eslint-disable-next-line react-hooks/exhaustive-deps
   },[exportCommand]);
+  const addInk=(points:InkPoint[],width:number)=>{if(!drawingSettings||!hydrated)return;const g=makeInk(points,drawingSettings.width,width,aspect);if(!g)return;const ranks=new Map(stack.map((e,i)=>[e.layer.id,i]));const l:CreativeLayer={...g,id:`ink-${Date.now()}-${Math.random().toString(36).slice(2,8)}`,kind:'shape',name:'Nét vẽ',color:drawingSettings.color,rotation:0,fontSize:42,visible:true,locked:false,opacity:drawingSettings.opacity*(drawingSettings.tool==='highlighter'?.35:1),z:stack.length};recordHistory('ink-'+l.id);setLayers(v=>v.map(x=>({...x,z:ranks.get(x.id)??x.z})));setCreative(v=>[...v.map(x=>({...x,z:ranks.get(x.id)??x.z})),l]);setSelected(null);setCreativeSelected(l.id);};
+  const eraseInk=(points:InkPoint[],width:number)=>{if(!drawingSettings)return;const radius=drawingSettings.width/2/width*100;const hit=new Set(creative.filter(l=>l.visible&&!l.locked&&points.some(p=>inkHit(l,p,aspect,radius))).map(l=>l.id));if(!hit.size)return;recordHistory('ink-erase-'+Date.now());setCreative(v=>v.filter(l=>!hit.has(l.id)));setCreativeSelected(v=>v&&hit.has(v)?null:v);};
+  const cropReady=Boolean(cropMode&&primaryPhoto&&nativePixels&&hasBasePhoto(primaryPhoto)&&!primaryPhoto.locked&&isQuarterTurn(primaryPhoto.rotation));
   return <>
     <input type="file" ref={fileRef} accept="image/png,image/jpeg,image/webp" hidden onChange={e=>void addFile(e)}/>
     <input type="file" ref={backgroundRef} accept="image/png,image/jpeg,image/webp" hidden onChange={e=>void addBackgroundFile(e)}/>
-    {active&&<div className={`n1-layer-stage-shell ${spaceHeld?'n1-pan-mode':''}`} onWheel={wheelZoom} onPointerDownCapture={startPan} onPointerMove={movePan} onPointerUp={()=>{panning.current=null}} onPointerCancel={()=>{panning.current=null}}>
+    {active&&cropReady&&primaryPhoto&&nativePixels&&<CropDialog key={`${primaryPhoto.id}-${primaryPhoto.assetId}-${primaryPhoto.rotation??0}-${primaryPhoto.flipped??false}`} url={primaryPhoto.url} name={primaryPhoto.name} width={nativePixels.width} height={nativePixels.height} crop={{...primaryPhoto,cropRatio:effectiveRatio}} filter={imageFilter(primaryPhoto)} controlsHost={cropControlsHost} onClose={onCropClose} onApply={patch=>{patchCrop(patch,'crop-confirm-'+Date.now());onCropClose();}}/>}
+    {active&&cropMode&&!cropReady&&primaryPhoto&&<div className="lc-inline-message" role="status">{primaryPhoto?.locked?'Hãy mở khóa ảnh chính trước khi cắt.':primaryPhoto&&!isQuarterTurn(primaryPhoto.rotation)?'Crop kéo khung hiện hỗ trợ ảnh xoay theo góc 90°.':'Hãy mở ảnh chính và chờ tải kích thước.'} <button type="button" onClick={onCropClose}>Hủy</button></div>}
+    {active&&selectionMode&&<div className="n5-selection-host" ref={onSelectionHost}/>}
+    {active&&!selectionMode&&(!cropMode||!primaryPhoto)&&<div className={`n1-layer-stage-shell ${spaceHeld?'n1-pan-mode':''}`} onWheel={wheelZoom} onPointerDownCapture={startPan} onPointerMove={movePan} onPointerUp={()=>{panning.current=null}} onPointerCancel={()=>{panning.current=null}}>
       <div className="n1-native-resolution" role="status" aria-live="polite">
         {nativePixels&&outputPixels?<>
           <span>Ảnh chính: <strong>{nativePixels.width} × {nativePixels.height} px</strong>{lastUpscale&&Number(lastUpscale.assetId)===primaryPhoto?.assetId&&[2,4].includes(Number(lastUpscale.scale))?` · AI ×${Number(lastUpscale.scale)} đã áp dụng`:''}</span>
-          <span>Xuất PNG: <strong>{outputPixels.width} × {outputPixels.height} px</strong>{ratio!=='Tự do'?' (đã crop)':''}</span>
+          <span>Xuất PNG: <strong>{outputPixels.width} × {outputPixels.height} px</strong>{effectiveRatio!=='Tự do'||(primaryPhoto?.cropZoom??1)>1?' (đã crop)':''}</span>
           <button type="button" onClick={zoomToNativePixels} title="Phóng đến kích thước pixel thật, Space + kéo để di chuyển">Xem 1:1 pixel</button>
         </>:<span>Đang đọc kích thước ảnh gốc…</span>}
-      </div>
+       </div>
       {!layers.length && !creative.length && <div className="v43-photo-onboard"><ImagePlus size={32}/><h2>Chọn ảnh để bắt đầu chỉnh sửa</h2><p>Ảnh đầu tiên sẽ làm lớp ảnh gốc. Khung làm việc tự theo tỷ lệ ảnh, không ép nền trắng.</p><button type="button" onClick={onRequestOriginalImage} disabled={!ready||busy}>Chọn ảnh từ máy</button></div>}
       <div className="n1-stage-viewport" style={{width:`min(100%, ${Math.max(10,Math.round(90*aspect))}cqh)`,transform:`translate(${pan.x}px,${pan.y}px) scale(${zoom/100})`,visibility:!layers.length&&!creative.length?'hidden':undefined}}>
       <div ref={stageRef} className="n1-layer-stage" style={{background:background.type==='color'?background.color:'transparent',aspectRatio:String(aspect),filter:FILTER_MAP[groupFilter]??'none'}}>
       {background.type==='image'&&background.url&&<img className="n1-background-image" src={background.url} alt="Ảnh nền" draggable={false}/>}
       {layers.filter(l=>l.visible).map(l=><img key={l.id} draggable={false} alt={l.name} src={props.makeupPreview?.assetId===l.assetId&&selected===l.id?props.makeupPreview.url:l.url}
-        className={`n1-layer-canvas-image ${selected===l.id?'selected':''}`} style={{left:hasBasePhoto(l)?'0%':`${l.x}%`,top:hasBasePhoto(l)?'0%':`${l.y}%`,width:`${l.width}%`,height:hasBasePhoto(l)?'100%':undefined,objectFit:hasBasePhoto(l)?'cover':undefined,opacity:l.opacity/100,zIndex:rank(l.id),cursor:l.locked?'default':'grab',filter:imageFilter(l),transform:imageTransform(l)}}
+        className={`n1-layer-canvas-image ${selected===l.id?'selected':''}`} style={{left:hasBasePhoto(l)?'0%':`${l.x}%`,top:hasBasePhoto(l)?'0%':`${l.y}%`,width:`${l.width}%`,height:hasBasePhoto(l)?'100%':undefined,objectFit:hasBasePhoto(l)?'cover':undefined,opacity:l.opacity/100,zIndex:rank(l.id),cursor:l.locked?'default':'grab',filter:imageFilter(l),transform:imageTransform(l),...(hasBasePhoto(l)?cropStyle(l):{})}}
         onPointerDown={e=>onDragStart(e,l)} onPointerMove={onDragMove} onPointerUp={()=>{dragRef.current=null}} onPointerCancel={()=>{dragRef.current=null}}/>)}
       {current&&current.visible&&!current.locked&&!hasBasePhoto(current)&&<button className="n1-resize-handle" type="button" title="Kéo ngang để thay đổi kích thước layer" aria-label="Thay đổi kích thước layer"
         style={{left:`${current.x+current.width}%`,top:`${current.y}%`,zIndex:100000}}
@@ -548,17 +603,19 @@ export default function LayersWorkspace(props:{projectId:number; ready:boolean; 
           <textarea ref={inlineRef} className="n1-inline-editor" rows={l.kind==='text'?3:1} value={l.value}
             onPointerDown={e=>e.stopPropagation()} onChange={e=>updateCreative(l.id,{value:e.target.value})}
             onBlur={()=>setEditingInline(null)} onKeyDown={e=>{if(e.key==='Escape'){e.stopPropagation();setEditingInline(null)}}}/>
-          :l.kind==='text'?<span style={{whiteSpace:'pre-wrap',overflowWrap:'break-word',wordBreak:'normal',lineHeight:1.48}}>{l.value}</span>:l.kind==='sticker'?<span>{l.value}</span>:<svg className="v6-vector-shape" viewBox="0 0 100 100" aria-hidden="true"><path d={shapePath(l.value)} fill="none" stroke={l.color} strokeWidth="3" strokeLinejoin="round" strokeLinecap="round"/></svg>}
+          :l.kind==='text'?<span style={{whiteSpace:'pre-wrap',overflowWrap:'break-word',wordBreak:'normal',lineHeight:1.48}}>{l.value}</span>:l.kind==='sticker'?<span>{l.value}</span>:readFaceSticker(l.value)?<FaceStickerArt parts={readFaceSticker(l.value)!.parts}/>:<svg className="v6-vector-shape" viewBox="0 0 100 100" aria-hidden="true"><path d={readInk(l.value)?inkPath(readInk(l.value)!.points):shapePath(l.value)} fill="none" stroke={l.color} strokeWidth={readInk(l.value)?.stroke??3} strokeLinejoin="round" strokeLinecap="round"/></svg>}
       </div>)}
       {currentCreative&&currentCreative.visible&&!currentCreative.locked&&<button className="n1-resize-handle" type="button" title="Kéo để thay đổi kích thước chữ / sticker" aria-label="Thay đổi kích thước đối tượng" style={{left:`${currentCreative.x+currentCreative.width}%`,top:`${currentCreative.y}%`,zIndex:100001}} onPointerDown={e=>startResize(e,currentCreative.id,'creative',currentCreative.width)} onPointerMove={moveResize} onPointerUp={()=>{resizeRef.current=null}} onPointerCancel={()=>{resizeRef.current=null}}>⇲</button>}
       {frame!=='none'&&<div className={`n1-template-frame n1-frame-${frame}`} aria-hidden="true"/>}
+      {facePlacements.map(p=>{const preset=readFaceSticker(p.value);return preset?<div key={`${p.faceIndex}-${p.value}`} className="n51-preview" style={{left:`${p.x}%`,top:`${p.y}%`,width:`${p.width}%`,opacity:p.opacity/100,transform:`rotate(${p.rotation}deg)`}}><FaceStickerArt parts={preset.parts}/></div>:null;})}
+      {drawingSettings&&layers.length>0&&!spaceHeld&&<InkOverlay settings={drawingSettings} aspect={aspect} onStroke={addInk} onErase={eraseInk}/>}
     </div></div></div>}
     <aside className={`n1-layers-panel ${panelCollapsed?'n1-panel-collapsed':''}`} aria-label="Bảng lớp" style={{display:panelOpen?undefined:'none'}}>
       <div className="n1-layers-title"><strong><Layers3 size={17}/> <span>Các lớp</span></strong><small>{layers.length+creative.length} lớp</small><button className="n1-panel-toggle" type="button" onClick={()=>setPanelCollapsed(v=>!v)} title={panelCollapsed?'Mở bảng lớp':'Thu gọn bảng lớp'}>{panelCollapsed?<PanelRightOpen size={17}/>:<PanelRightClose size={17}/>}</button></div>
       <div className="n1-layers-controls"><button onClick={()=>{if(!layers.length)onRequestOriginalImage();else fileRef.current?.click();}} disabled={!ready||busy} title="Thêm ảnh vào Project"><ImagePlus size={16}/> Thêm ảnh</button></div>
 <div className="n1-layer-list-head">Danh sách lớp <small>Trên cùng → dưới cùng</small></div>
       <div className="n1-layer-items">{[...stack].reverse().map(entry=>entry.kind==='creative'?((l:CreativeLayer)=><div key={l.id} className={`n1-layer-item ${creativeSelected===l.id?'active':''}`} role="button" tabIndex={0} aria-pressed={creativeSelected===l.id} onKeyDown={e=>{if(e.target===e.currentTarget&&(e.key==='Enter'||e.key===' ')){e.preventDefault();setSelected(null);setCreativeSelected(l.id)}}} onClick={()=>{setSelected(null);setCreativeSelected(l.id)}}>
-        <span className="n1-creative-thumb">{l.kind==='text'?<Type size={18}/>:l.kind==='shape'?<Shapes size={18}/>:<Sticker size={18}/>}</span><div className="n1-layer-info"><strong>{l.name}</strong><small>{l.value.slice(0,26)}</small></div>
+        <span className="n1-creative-thumb">{l.kind==='text'?<Type size={18}/>:l.kind==='shape'?<Shapes size={18}/>:<Sticker size={18}/>}</span><div className="n1-layer-info"><strong title={l.name}>{l.name}</strong><small title={readFaceSticker(l.value)?.name??(readInk(l.value)?'Nét vẽ tự do':l.value)}>{readFaceSticker(l.value)?.name??(readInk(l.value)?'Nét vẽ tự do':l.value)}</small></div>
         <button type="button" title="Ẩn/hiện" onClick={e=>{e.stopPropagation();updateCreative(l.id,{visible:!l.visible})}}>{l.visible?<Eye size={15}/>:<EyeOff size={15}/>}</button>
       </div>)(entry.layer):((l:ImageLayer)=><div key={l.id} className={`n1-layer-item ${selected===l.id?'active':''}`} role="button" tabIndex={0} aria-pressed={selected===l.id} onKeyDown={e=>{if(e.target===e.currentTarget&&(e.key==='Enter'||e.key===' ')){e.preventDefault();selectImage(l)}}} onClick={()=>selectImage(l)}>
         <img src={l.url} alt=""/><div className="n1-layer-info"><strong title={l.name}>{l.name}</strong><small>{l.locked?'Đã khóa':'Lớp ảnh'}</small></div>
@@ -571,7 +628,7 @@ export default function LayersWorkspace(props:{projectId:number; ready:boolean; 
       </div>}
       </div>
       {currentCreative&&<div className="n1-layer-manager-actions">
-        <strong>Lớp: {currentCreative.name}</strong>
+        <strong title={currentCreative.name}>Lớp: {currentCreative.name}</strong>
         <div className="n1-layer-actions">
           <button title="Đưa lên" disabled={currentCreative.locked||rank(currentCreative.id)===stack.length} onClick={()=>move(currentCreative.id,1)}><ArrowUp size={16}/></button>
           <button title="Đưa xuống" disabled={currentCreative.locked||rank(currentCreative.id)===1} onClick={()=>move(currentCreative.id,-1)}><ArrowDown size={16}/></button>
@@ -580,7 +637,7 @@ export default function LayersWorkspace(props:{projectId:number; ready:boolean; 
         </div>
       </div>}
       {current&&<div className="n1-layer-manager-actions">
-        <strong>Lớp: {current.name}</strong>
+        <strong title={current.name}>Lớp: {current.name}</strong>
         <div className="n1-layer-actions">
           <button title="Đưa lên" aria-label="Đưa lớp lên" disabled={current.locked||rank(current.id)===stack.length} onClick={()=>move(current.id,1)}><ArrowUp size={16}/></button>
           <button title="Đưa xuống" aria-label="Đưa lớp xuống" disabled={current.locked||rank(current.id)===1} onClick={()=>move(current.id,-1)}><ArrowDown size={16}/></button>

@@ -10,8 +10,9 @@ import { adminApi } from '../services/adminApi';
 import type { AdminAudit, AdminDashboard, AdminPage, AdminUser, AccountRole, AccountStatus, SubscriptionPlan } from '../services/adminApi';
 import { authSession } from '../services/authSession';
 import './admin-page.css';
+import AdminReports from './AdminReports';
 
-type Tab = 'overview' | 'users' | 'audit' | 'plans';
+type Tab = 'overview' | 'users' | 'audit' | 'plans' | 'reports';
 const nf = (v: number) => new Intl.NumberFormat('vi-VN').format(v);
 const date = (v: string | null | undefined) => v ? new Date(v).toLocaleString('vi-VN',{dateStyle:'short',timeStyle:'short'}) : '—';
 const bytes = (n: number) => n >= 1_073_741_824 ? `${(n/1_073_741_824).toFixed(2)} GB` : `${(n/1_048_576).toFixed(1)} MB`;
@@ -85,6 +86,7 @@ export default function AdminPage() {
 
   useEffect(()=>{
     if(authorized!=='yes')return;
+    if(tab==='reports'){setLoading(false);return;}
     let live=true;
     const task = tab==='users' ? adminApi.users({page,size:12,search,role:roleFilter,status:statusFilter,plan:planFilter}).then(r=>{if(live)setUsers(r)})
       : tab==='audit' ? adminApi.audit(auditPage).then(r=>{if(live)setAudit(r)})
@@ -137,11 +139,11 @@ export default function AdminPage() {
     <aside className="ad-sidebar">
       <div className="ad-brand"><span className="ad-brand-symbol"><ShieldCheck size={24}/></span><div><b>LUMINA</b><small>ADMIN CONSOLE</small></div></div>
       <p className="ad-nav-caption">QUẢN TRỊ</p>
-      {([['overview','Tổng quan',LayoutDashboard],['users','Tài khoản',Users],['audit','Nhật ký quản trị',FileClock],['plans','Gói dịch vụ',Crown]] as const).map(([key,label,Icon])=><button type="button" key={key} className={`ad-nav ${tab===key?'active':''}`} onClick={()=>{setLoading(true);setTab(key);setMessage('')}}><Icon size={19}/>{label}</button>)}
+      {([['overview','Tổng quan',LayoutDashboard],['users','Tài khoản',Users],['audit','Nhật ký quản trị',FileClock],['plans','Gói dịch vụ',Crown],['reports','Báo cáo',BarChart3]] as const).map(([key,label,Icon])=><button type="button" key={key} className={`ad-nav ${tab===key?'active':''}`} onClick={()=>{setLoading(true);setTab(key);setMessage('')}}><Icon size={19}/>{label}</button>)}
       <div className="ad-sidebar-bottom"><Link to="/projects" className="ad-nav"><ArrowLeft size={19}/> Về Studio</Link><button type="button" onClick={logout} className="ad-nav"><LogOut size={19}/> Đăng xuất</button></div>
     </aside>
     <main className="ad-main">
-      <header className="ad-topbar"><div><span>HỆ THỐNG / QUẢN TRỊ</span><h1>{tab==='overview'?'Tổng quan hệ thống':tab==='users'?'Quản lý tài khoản':tab==='audit'?'Nhật ký quản trị':'Quản lý gói dịch vụ'}</h1></div><div className="ad-top-actions"><span className="ad-who"><ShieldCheck size={15}/> {name}</span><button type="button" className="ad-button light" onClick={reload} disabled={loading}><RefreshCw size={16}/> Làm mới</button></div></header>
+      <header className="ad-topbar"><div><span>HỆ THỐNG / QUẢN TRỊ</span><h1>{tab==='overview'?'Tổng quan hệ thống':tab==='users'?'Quản lý tài khoản':tab==='audit'?'Nhật ký quản trị':tab==='reports'?'Báo cáo thống kê':'Quản lý gói dịch vụ'}</h1></div><div className="ad-top-actions"><span className="ad-who"><ShieldCheck size={15}/> {name}</span><button type="button" className="ad-button light" onClick={reload} disabled={loading}><RefreshCw size={16}/> Làm mới</button></div></header>
       {message&&<div role="alert" className="ad-notice">{message}<button type="button" aria-label="Đóng thông báo" onClick={()=>setMessage('')}>×</button></div>}
       {loading&&<div className="ad-loading" role="status">Đang tải dữ liệu…</div>}
       {tab==='overview'&&dashboard&&<>
@@ -156,6 +158,7 @@ export default function AdminPage() {
         </div>
         <div className="ad-overview-grid"><Trend stats={dashboard}/><section className="ad-panel"><div className="ad-panel-heading"><div><h2>Hoạt động hệ thống</h2><p>Các số liệu tổng hợp trên 7 ngày gần nhất</p></div><Clock size={20}/></div><div className="ad-quick-list"><div><span>Lượt tự lưu Editor</span><b>{nf(dashboard.editSaves7d)}</b></div><div><span>Người dùng dùng API</span><b>{nf(dashboard.activeUsers7d)}</b></div><div><span>Quản trị viên</span><b>{nf(dashboard.admins)}</b></div><div><span>Project hiện có</span><b>{nf(dashboard.projectsTotal)}</b></div></div></section></div>
       </>}
+      {tab==='reports'&&<AdminReports revision={revision}/>}
       {tab==='users'&&<>
         <div className="ad-tools"><label className="ad-search"><Search size={18}/><input value={query} onChange={e=>setQuery(e.target.value)} placeholder="Tìm theo email hoặc tên hiển thị..." maxLength={100}/></label>
           <select value={roleFilter} onChange={e=>{setRoleFilter(e.target.value);setPage(0)}} aria-label="Lọc quyền"><option value="">Mọi quyền</option><option value="ADMIN">Admin</option><option value="USER">User</option></select>
