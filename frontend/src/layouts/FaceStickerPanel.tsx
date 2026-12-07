@@ -11,20 +11,46 @@ export default function FaceStickerPanel({projectId,assetId,layerId,disabled,onD
  const [busy,setBusy]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState('');
  const [group,setGroup]=useState('Tất cả'),[presetId,setPresetId]=useState(''),[face,setFace]=useState('all');
  const [size,setSize]=useState(100),[dx,setDx]=useState(0),[dy,setDy]=useState(0),[angle,setAngle]=useState(0),[opacity,setOpacity]=useState(100);
- const live=useRef(true),request=useRef(0);
- useEffect(()=>{live.current=true;return()=>{live.current=false;request.current++;onDraft(null);};},[onDraft]);
- async function detect(){if(disabled||busy)return;const id=++request.current;setBusy(true);setDetected(null);setPresetId('');setNotice('');setError('');try{
- const r=await n4LocalAiApi.faceLandmarks({projectId,assetId});if(!live.current||request.current!==id)return;
- if(r.projectId!==projectId||r.assetId!==assetId||!(r.imageWidth>0&&r.imageHeight>0)||!Array.isArray(r.faces))throw Error('Phản hồi nhận diện không hợp lệ.');
- const faces=r.faces.filter(validFace);setDetected({imageWidth:r.imageWidth,imageHeight:r.imageHeight,faces});setFace('all');if(!faces.length)setError('Không tìm thấy khuôn mặt rõ. Thử ảnh chân dung khác.');
- }catch(e){if(live.current&&request.current===id)setError(e instanceof Error?e.message:'Không nhận diện được khuôn mặt. Kiểm tra AI Runner.');}finally{if(live.current&&request.current===id)setBusy(false);}}
+ // LUMINA_V52_AUTO_FACE
+ type Detection={imageWidth:number;imageHeight:number;faces:FaceDraft['faces']};
+ const request=useRef<{key:string;promise:Promise<Detection>;done:boolean}|null>(null);
+ useEffect(()=>()=>onDraft(null),[onDraft]);
+ // Start only when the selected saved photo is editable. Reuse pending work
+ // across temporary busy/disabled changes and React StrictMode effect replay.
+ useEffect(()=>{
+  if(disabled){setBusy(false);return;}
+  let cancelled=false;
+  const key=JSON.stringify([projectId,assetId,layerId]);
+  if(request.current?.key!==key){
+   setDetected(null);setPresetId('');setNotice('');setError('');setFace('all');
+   const promise=Promise.resolve().then(()=>n4LocalAiApi.faceLandmarks({projectId,assetId})).then(r=>{
+    if(r.projectId!==projectId||r.assetId!==assetId||!(Number.isFinite(r.imageWidth)&&Number.isFinite(r.imageHeight)&&r.imageWidth>0&&r.imageHeight>0)||!Array.isArray(r.faces))throw Error('Phản hồi nhận diện không hợp lệ.');
+    return {imageWidth:r.imageWidth,imageHeight:r.imageHeight,faces:r.faces.filter(validFace)};
+   });
+   request.current={key,promise,done:false};
+  }
+  const entry=request.current;
+  if(entry.done)return;
+  setBusy(true);
+  void entry.promise.then(r=>{
+   if(cancelled||request.current!==entry)return;
+   entry.done=true;setDetected(r);setFace('all');
+   if(!r.faces.length)setError('Không tìm thấy khuôn mặt rõ. Thử ảnh chân dung khác.');
+  }).catch((e:unknown)=>{
+   if(cancelled||request.current!==entry)return;
+   entry.done=true;
+   const status=(e as {response?:{status?:number}}|null)?.response?.status;
+   setError(status===503?'AI Runner chưa sẵn sàng. Bật AI Runner rồi mở lại công cụ.':status===401||status===403?'Không có quyền nhận diện ảnh này. Kiểm tra phiên đăng nhập.':`Không nhận diện được khuôn mặt. ${e instanceof Error?e.message:''} Mở lại công cụ để thử lại.`);
+  }).finally(()=>{if(!cancelled&&request.current===entry)setBusy(false);});
+  return()=>{cancelled=true;};
+ },[projectId,assetId,layerId,disabled]);
  const makeDraft=():FaceDraft|null=>{if(disabled||!detected||!presetId)return null;const faces=face==='all'?detected.faces:detected.faces.filter(f=>String(f.faceIndex)===face);return faces.length?{projectId,assetId,layerId,imageWidth:detected.imageWidth,imageHeight:detected.imageHeight,faces,presetId,size,dx,dy,angle,opacity}:null;};
  useEffect(()=>{onDraft(makeDraft());},[detected,presetId,face,size,dx,dy,angle,opacity,disabled,projectId,assetId,layerId,onDraft]);
  function reset(){setSize(100);setDx(0);setDy(0);setAngle(0);setOpacity(100);}
  function apply(){const d=makeDraft();if(!d)return;if(onApply(d)){setPresetId('');setNotice('Đã thêm hiệu ứng thành Layer. Có thể chọn Layer để kéo, xoay hoặc đổi kích thước.');onDraft(null);}else setError('Không thể thêm: ảnh nguồn đã thay đổi, bị khóa hoặc hiệu ứng nằm ngoài canvas.');}
  const options=group==='Tất cả'?FACE_PRESETS:FACE_PRESETS.filter(p=>p.group===group);
- return <section className="lv3-settings n5-tool n51-panel"><h3>Hiệu ứng khuôn mặt</h3><p>Nhận diện điểm mặt, chọn hiệu ứng rồi xem trực tiếp trên canvas. Không làm thay đổi ảnh gốc.</p>
- <button type="button" className="n5-primary" disabled={disabled||busy} onClick={()=>void detect()}>{busy?'Đang nhận diện…':detected?'Nhận diện lại':'Nhận diện khuôn mặt'}</button>
+ return <section className="lv3-settings n5-tool n51-panel"><h3>Hiệu ứng khuôn mặt</h3><p>Tự nhận diện khuôn mặt khi mở công cụ. Chọn hiệu ứng để xem ngay trên canvas; ảnh gốc được giữ nguyên.</p>
+ <p role="status" aria-live="polite" aria-busy={busy}>{disabled?'Đang chờ ảnh sẵn sàng…':busy?'Đang tự động nhận diện khuôn mặt…':detected?.faces.length?`Đã nhận diện ${detected.faces.length} khuôn mặt`:error?'Chưa nhận diện được khuôn mặt.':'Đang chuẩn bị nhận diện…'}</p>
  {detected&&detected.faces.length>0&&<><label>Khuôn mặt<select value={face} onChange={e=>setFace(e.target.value)} disabled={disabled||busy}><option value="all">Tất cả ({detected.faces.length})</option>{detected.faces.map((f,i)=><option key={f.faceIndex} value={String(f.faceIndex)}>Khuôn mặt {i+1}</option>)}</select></label>
  <div className="n51-groups">{groups.map(g=><button key={g} type="button" aria-pressed={group===g} onClick={()=>setGroup(g)}>{g}</button>)}</div>
  <div className="n51-grid">{options.map(p=><button key={p.id} type="button" aria-pressed={presetId===p.id} disabled={disabled} title={p.name} onClick={()=>{setPresetId(p.id);setNotice('');setError('');reset();}}><FaceStickerArt parts={p.parts}/><span>{p.name}</span></button>)}</div>
