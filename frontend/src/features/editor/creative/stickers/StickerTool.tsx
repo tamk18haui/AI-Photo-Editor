@@ -1,5 +1,5 @@
-
 import { useMemo, useState } from 'react';
+import '../creative.css';
 
 export type StickerCategory =
   | 'all'
@@ -18,8 +18,17 @@ export interface StickerItem {
   category: Exclude<StickerCategory, 'all'>;
 }
 
+export interface StickerSettings {
+  size: number;
+  opacity: number;
+  rotation: number;
+}
+
 interface StickerToolProps {
-  onAddSticker?: (sticker: StickerItem) => void;
+  onAddSticker?: (
+    sticker: StickerItem,
+    settings: StickerSettings
+  ) => void;
 }
 
 const stickerGroups: {
@@ -209,11 +218,8 @@ const categoryLabels: Record<StickerCategory, string> = {
 export default function StickerTool({
   onAddSticker,
 }: StickerToolProps) {
-  const [category, setCategory] =
-    useState<StickerCategory>('all');
+  const [category, setCategory] = useState<StickerCategory>('all');
   const [search, setSearch] = useState('');
-  const [selectedSticker, setSelectedSticker] =
-    useState<StickerItem | null>(null);
 
   const filteredStickers = useMemo(() => {
     const keyword = search.trim().toLowerCase();
@@ -223,22 +229,24 @@ export default function StickerTool({
         category === 'all' || sticker.category === category;
 
       const matchesSearch =
-        sticker.name.toLowerCase().includes(keyword);
+        sticker.name.toLowerCase().includes(keyword) ||
+        sticker.emoji.includes(keyword);
 
       return matchesCategory && matchesSearch;
     });
   }, [category, search]);
 
-  const handleAddSticker = () => {
-    if (selectedSticker) {
-      onAddSticker?.(selectedSticker);
-    }
+  const handleAddSticker = (sticker: StickerItem) => {
+    onAddSticker?.(sticker, {
+      size: 80,
+      opacity: 1,
+      rotation: 0,
+    });
   };
 
   return (
-    <div className="sticker-tool">
+    <section className="sticker-tool">
       <h3>Thư viện sticker</h3>
-
       <p>{filteredStickers.length} sticker</p>
 
       <label htmlFor="sticker-search">Tìm kiếm</label>
@@ -265,38 +273,33 @@ export default function StickerTool({
         ))}
       </select>
 
+      <p>Nhấn vào sticker để thêm trực tiếp lên ảnh.</p>
+
       <div
         className="sticker-grid"
         style={{
           display: 'grid',
           gridTemplateColumns: 'repeat(4, minmax(0, 1fr))',
           gap: '8px',
-          marginTop: '12px',
-          marginBottom: '12px',
+          maxHeight: '300px',
+          overflowY: 'auto',
+          padding: '2px',
         }}
       >
         {filteredStickers.map((sticker) => (
           <button
             key={sticker.id}
             type="button"
-            title={sticker.name}
-            aria-label={sticker.name}
-            aria-pressed={selectedSticker?.id === sticker.id}
-            onClick={() => setSelectedSticker(sticker)}
+            title={`Thêm ${sticker.name}`}
+            aria-label={`Thêm ${sticker.name}`}
+            disabled={!onAddSticker}
+            onClick={() => handleAddSticker(sticker)}
             style={{
               fontSize: '28px',
               padding: '8px 4px',
               minHeight: '52px',
-              background:
-                selectedSticker?.id === sticker.id
-                  ? '#eff6ff'
-                  : '#ffffff',
-              border:
-                selectedSticker?.id === sticker.id
-                  ? '2px solid #2563eb'
-                  : '1px solid #d1d5db',
-              borderRadius: '8px',
-              cursor: 'pointer',
+              minWidth: 0,
+              lineHeight: 1.2,
             }}
           >
             {sticker.emoji}
@@ -307,18 +310,6 @@ export default function StickerTool({
       {filteredStickers.length === 0 && (
         <p>Không tìm thấy sticker phù hợp.</p>
       )}
-
-      {selectedSticker && (
-        <p>Đã chọn: {selectedSticker.name}</p>
-      )}
-
-      <button
-        type="button"
-        disabled={!selectedSticker}
-        onClick={handleAddSticker}
-      >
-        Thêm sticker
-      </button>
-    </div>
+    </section>
   );
 }

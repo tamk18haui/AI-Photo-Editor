@@ -1,3 +1,4 @@
+import { apiClient } from '../../../services/apiClient';
 
 export type AssetType =
   | 'ORIGINAL'
@@ -21,9 +22,6 @@ export interface Asset {
   height?: number | null;
 }
 
-
-import { apiClient } from '../../../services/apiClient';
-
 export async function getProjectAssets(
   projectId: number,
   assetType?: AssetType,
@@ -37,7 +35,6 @@ export async function getProjectAssets(
 
   return response.data;
 }
-
 
 export async function uploadProjectAsset(
   projectId: number,
@@ -55,4 +52,13 @@ export async function uploadProjectAsset(
   );
 
   return response.data;
+}
+
+export async function deleteProjectAsset(
+  projectId: number,
+  assetId: number,
+): Promise<void> {
+  await apiClient.delete(
+    `/projects/${projectId}/assets/${assetId}`,
+  );
 }

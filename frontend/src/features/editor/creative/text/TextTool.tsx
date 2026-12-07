@@ -1,39 +1,52 @@
+import '../creative.css';
 
-import { useState } from 'react';
-
-interface TextToolProps {
-  onAddText?: (text: string) => void;
+export interface TextSettings {
+  fontFamily: string;
+  fontSize: number;
+  color: string;
+  bold: boolean;
+  italic: boolean;
+  underline: boolean;
+  textAlign: 'left' | 'center' | 'right';
 }
 
-export default function TextTool({ onAddText }: TextToolProps) {
-  const [text, setText] = useState('');
+interface TextToolProps {
+  onAddText: (text: string, settings: TextSettings) => void;
+}
 
+export function createDefaultTextSettings(): TextSettings {
+  return {
+    fontFamily: 'Arial',
+    fontSize: 32,
+    color: '#ffffff',
+    bold: false,
+    italic: false,
+    underline: false,
+    textAlign: 'center',
+  };
+}
+
+export default function TextTool({
+  onAddText,
+}: TextToolProps) {
   const handleAddText = () => {
-    const value = text.trim();
-
-    if (!value) {
-      return;
-    }
-
-    onAddText?.(value);
-    setText('');
+    onAddText(
+      'Nhập văn bản',
+      createDefaultTextSettings()
+    );
   };
 
   return (
-    <div>
-      <label htmlFor="creative-text-input">Nhập nội dung muốn thêm vào</label>
-
-      <input
-        id="creative-text-input"
-        type="text"
-        value={text}
-        onChange={(event) => setText(event.target.value)}
-
-      />
-
-      <button type="button" onClick={handleAddText}>
-        Thêm
+    <div className="text-tool">
+      <button
+        type="button"
+        className="creative-add-text-button"
+        onClick={handleAddText}
+      >
+        <span className="creative-text-symbol">T</span>
+        Thêm văn bản
       </button>
+
     </div>
   );
 }
