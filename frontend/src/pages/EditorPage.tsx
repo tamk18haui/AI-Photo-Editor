@@ -66,14 +66,14 @@ const categories: CategoryItem[] = [
   { id:'ai',label:'Trợ lý AI',icon:WandSparkles,children:[
     {id:'prompt',label:'Chỉnh bằng câu lệnh',icon:WandSparkles},
     {id:'n4-enhance',label:'Tăng chất lượng',icon:Sparkles},
-    {id:'n4-upscale2',label:'Tăng độ phân giải',icon:Sparkles},
+    {id:'n4-upscale2',label:'Tăng độ phân giải 2×',icon:Sparkles},
     {id:'n4-denoise',label:'Khử nhiễu',icon:WandSparkles},
     {id:'n4-removeObject',label:'Xóa vật thể',icon:WandSparkles}] },
 ];
 
 // Only verified N4 endpoints are directly selectable here. Mask-dependent operations remain pending N2 canvas integration.
 const N4_TOOLS: Record<string, LocalAiOperation> = {
-  'n4-upscale2':'upscale2', 'n4-upscale4':'upscale4',
+  'n4-upscale2':'upscale2',
   'n4-denoise':'denoise', 'n4-enhance':'enhance',
   'n4-faceRestore':'faceRestore', 'n4-removeBg':'removeBg',
 };
@@ -110,7 +110,7 @@ export default function EditorPage(){
   };
   const [sidebarOpen,setSidebarOpen]=useState(()=>readUi().sidebarOpen ?? window.innerWidth>1450);
   const [active,setActive]=useState<Category>(()=>categories.some(c=>c.id===readUi().active)?readUi().active!:'edit');
-  const [selected,setSelected]=useState(()=>{const saved=readUi().selected;return typeof saved==='string'&&saved?saved:(categories.find(c=>c.id===active)?.children[0]?.id||'crop');});
+  const [selected,setSelected]=useState(()=>{const saved=readUi().selected;return saved==='n4-upscale4'?'n4-upscale2':typeof saved==='string'&&saved?saved:(categories.find(c=>c.id===active)?.children[0]?.id||'crop');});
   const [makeupPreview,setMakeupPreview]=useState<{assetId:number;url:string}|null>(null);
   const [image,setImage]=useState<string|null>(null);
   const [cropControlsHost,setCropControlsHost]=useState<HTMLDivElement|null>(null);
@@ -471,8 +471,8 @@ export default function EditorPage(){
       const resultAsset=await assetApi.get(projectId,job.resultAssetId);
       // Upscale MUST be a native-pixel change, not a CSS filter or canvas scale.
       // Fail closed if N4/Cloudinary returned the original resolution.
-      if ((selected==='n4-upscale2'||selected==='n4-upscale4') && image) {
-        const factor=selected==='n4-upscale2'?2:4;
+      if (selected==='n4-upscale2' && image) {
+        const factor=2;
         const getPixels=(url:string)=>new Promise<{width:number;height:number}>((resolve,reject)=>{
           const probe=new Image();probe.onload=()=>resolve({width:probe.naturalWidth,height:probe.naturalHeight});
           probe.onerror=()=>reject(new Error('Không đọc được pixel ảnh từ Cloudinary. Kiểm tra CORS/URL.'));probe.src=url;
@@ -530,7 +530,7 @@ export default function EditorPage(){
         ?oldComposition.background as Record<string,unknown>:{};
       // Persist the authoritative primary asset. Canvas display dimensions are
       // intentionally viewport-fit, while export must use native AI pixels.
-      const upscaleScale=selected==='n4-upscale2'?2:selected==='n4-upscale4'?4:null;
+      const upscaleScale=selected==='n4-upscale2'?2:null;
       const oldHistory=oldComposition.editorHistory&&typeof oldComposition.editorHistory==='object'?oldComposition.editorHistory as {past?:unknown[]}:{};
       const prior={layers:base,creative:Array.isArray(oldComposition.creative)?oldComposition.creative:[],background:{type:'transparent',color:'#ffffff',url:'',assetId:null,...oldBackground},frame:typeof oldComposition.frame==='string'?oldComposition.frame:'none',groupFilter:typeof oldComposition.groupFilter==='string'?oldComposition.groupFilter:'original'};
       const pastHistory=[...(Array.isArray(oldHistory.past)?oldHistory.past:[]),prior].slice(-20);
@@ -617,7 +617,7 @@ export default function EditorPage(){
       <div className="lv3-body">
         <section className={`lv3-toolbox ${toolboxCollapsed?'lv3-toolbox-collapsed':''}`} aria-label={`Công cụ ${currentCategory.label}`}>
           <div className="lv3-toolbox-title"><div><small>CÔNG CỤ</small><h2>{currentCategory.label}</h2></div><button className="lv3-icon-btn" title={toolboxCollapsed?"Mở bảng công cụ":"Thu gọn bảng công cụ"} aria-label={toolboxCollapsed?"Mở bảng công cụ":"Đóng bảng công cụ"} onClick={()=>setToolboxCollapsed(v=>!v)}>{toolboxCollapsed?<ChevronRight size={18}/>:<ChevronLeft size={18}/>}</button></div>
-          <div className="lv3-tool-grid" style={{display:active==='filters'||active==='adjust'||active==='template'?'none':undefined}}>{currentCategory.children.map(t=>{const Icon=t.icon||WandSparkles;return <button key={t.id} className={`lv3-tool-item ${selected===t.id||(t.id==='n4-upscale2'&&selected==='n4-upscale4')?'selected':''}`} onClick={()=>handleTool(t.id)} title={t.label}><span className="lv3-tool-symbol"><Icon size={21}/></span><span>{t.label}</span>{t.status==='soon'&&<small>SAU</small>}</button>})}</div>
+          <div className="lv3-tool-grid" style={{display:active==='filters'||active==='adjust'||active==='template'?'none':undefined}}>{currentCategory.children.map(t=>{const Icon=t.icon||WandSparkles;return <button key={t.id} className={`lv3-tool-item ${selected===t.id?'selected':''}`} onClick={()=>handleTool(t.id)} title={t.label}><span className="lv3-tool-symbol"><Icon size={21}/></span><span>{t.label}</span>{t.status==='soon'&&<small>SAU</small>}</button>})}</div>
           {active==='edit'&&<div className="lv3-settings"><div className="lv3-heading"><Crop size={17}/> Cắt / Tỷ lệ khung hình</div>{selected==='crop'?<><div ref={setCropControlsHost}/><small>Thay đổi trực tiếp khung trên ảnh. Áp dụng hoặc Hủy ở phía trên canvas.</small></>:<div className="lc-open-hint">Chọn Cắt ảnh để chỉnh vùng cắt trực tiếp trên canvas.<br/><button type="button" onClick={()=>setSelected('crop')} disabled={!image||!projectReady||assetBusy||projectBusy}>Cắt ảnh</button></div>}
             {selectedImageLayer&&<div className="v44-image-inspector">
               <h3>Ảnh đang chọn</h3>
@@ -661,7 +661,6 @@ export default function EditorPage(){
           {selected==='face-sticker'&&(projectReady&&activeAssetId&&image&&selectedImageLayer&&!image.startsWith('blob:')?<FaceStickerPanel key={`${projectId}-${activeAssetId}-${selectedImageLayer.id}`} projectId={projectId} assetId={activeAssetId} layerId={selectedImageLayer.id} disabled={assetBusy||projectBusy||!autosaveReady||selectedImageLayer.locked} onDraft={setFaceStickerDraft} onApply={d=>layersBridgeRef.current.addFaceStickers?.(d)??false}/>:<p className="n5-adjust-hint">Chọn một lớp ảnh chân dung đã lưu để bắt đầu.</p>)}
           {selected==='face-slim'&&(activeAssetId&&image&&!image.startsWith('blob:')?<FaceReshape key={`${projectId}-${activeAssetId}-${selectedImageLayer?.id??''}`} projectId={projectId} assetId={activeAssetId} sourceUrl={image} disabled={!projectReady||assetBusy||projectBusy||!selectedImageLayer||selectedImageLayer.locked} onPreview={setMakeupPreview} onApply={(a,id)=>{const ok=layersBridgeRef.current.replaceExistingImage?.(a,id,selectedImageLayer?.id??'');if(!ok)throw Error('Ảnh nguồn không còn được chọn hoặc đã khóa.');setStatus('Đã áp dụng chỉnh thon mặt.');}}/>:<p className="n5-adjust-hint">Chọn ảnh chân dung trước.</p>)}
           {selected==='n4-makeup' && (activeAssetId&&image&&!image.startsWith('blob:')?<MakeupLivePanel key={`${projectId}-${activeAssetId}`} projectId={projectId} assetId={activeAssetId} sourceUrl={image} disabled={!projectReady||assetBusy||projectBusy||!autosaveReady} onPreview={setMakeupPreview} onApply={applyLocalAi}/>:<p className="n4c-entry">Hãy chọn ảnh đã lưu trong dự án.</p>)}
-          {active==='ai'&&(selected==='n4-upscale2'||selected==='n4-upscale4')&&<div className="lv3-settings"><div className="lv3-heading">Mức tăng độ phân giải</div><div className="lv3-ratios"><button type="button" className={selected==='n4-upscale2'?'chosen':''} onClick={()=>setSelected('n4-upscale2')}>2×</button><button type="button" className={selected==='n4-upscale4'?'chosen':''} onClick={()=>setSelected('n4-upscale4')}>4×</button></div><small>Chọn mức trước khi chạy AI. Nếu đổi mức trong khi đang xử lý, tác vụ cũ có thể vẫn chạy.</small></div>}
           {N4_TOOLS[selected] && <LocalAiPanel key={`${projectId}-${selected}-${activeAssetId}`} operation={N4_TOOLS[selected]} projectId={projectId} assetId={activeAssetId} sourceUrl={image} disabled={!projectReady||assetBusy||projectBusy||!autosaveReady||!!(image?.startsWith('blob:'))} onApply={applyLocalAi}/>}
           {active==='ai'&&selected==='prompt'&&<div className="lv3-ai-box"><strong><Sparkles size={17}/> Lệnh chỉnh ảnh thông minh</strong>
           <p> Mô tả những thay đổi bạn muốn thực hiện.
@@ -874,3 +873,4 @@ export default function EditorPage(){
       onApplied={()=>{setGeminiOpen(false);setProjectRefresh(count=>count+1);}} onClose={()=>setGeminiOpen(false)}/>}
   </div>;
 }
+// LUMINA_V53_X2_ONLY

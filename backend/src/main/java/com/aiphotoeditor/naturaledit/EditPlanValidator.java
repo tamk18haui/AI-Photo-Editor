@@ -100,7 +100,8 @@ public class EditPlanValidator {
                     throw invalid("Font size must be 10-160");
             }
             if ("LOCAL_AI".equals(executor) && "UPSCALE".equals(tool)
-                    && !Set.of(2, 4).contains(args.path("scale").asInt(-1))) throw invalid("Upscale factor must be 2 or 4");
+                    && (!args.path("scale").isNumber() || args.path("scale").asDouble() != 2.0))
+                throw invalid("Chỉ hỗ trợ nâng cấp ảnh 2×.");
             if ("LOCAL_AI".equals(executor) && "REMOVE_OBJECT".equals(tool)
                     && (!args.path("maskAssetId").canConvertToLong() || args.path("maskAssetId").asLong() <= 0)) {
                 throw invalid("Local object removal requires a real maskAssetId from Selection UI");
@@ -132,3 +133,4 @@ public class EditPlanValidator {
         return new ApiException(HttpStatus.BAD_REQUEST, "INVALID_EDIT_PLAN", detail);
     }
 }
+// LUMINA_V53_X2_ONLY

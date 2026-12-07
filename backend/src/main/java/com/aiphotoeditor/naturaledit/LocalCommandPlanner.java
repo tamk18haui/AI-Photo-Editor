@@ -106,7 +106,10 @@ public class LocalCommandPlanner {
             } else if (matches(clause, "lam net", "tang do phan giai", "upscale", "phong to bang ai")) {
                 executor = "LOCAL_AI"; tool = "UPSCALE";
                 double factor = firstNumber(clause, 2);
-                if (factor != 2 && factor != 4) return null;
+                if (factor == 4) throw new com.aiphotoeditor.common.ApiException(
+                        org.springframework.http.HttpStatus.BAD_REQUEST, "UNSUPPORTED_UPSCALE_SCALE",
+                        "Chỉ hỗ trợ nâng cấp ảnh 2×.");
+                if (factor != 2) return null;
                 arguments.put("scale", (int) factor);
             } else if (matches(clause, "them chu", "chen chu", "viet chu", "them dong chu", "add text")) {
                 Matcher quoted = QUOTED.matcher(original);
@@ -254,3 +257,4 @@ public class LocalCommandPlanner {
         return fallback;
     }
 }
+// LUMINA_V53_X2_ONLY

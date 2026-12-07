@@ -31,7 +31,7 @@ public class GeminiPlanClient {
             + "SET_BACKGROUND (backgroundType color/transparent, color #RRGGBB), "
             + "SET_FRAME (frame none/simple/polaroid/film/minimal/gold/noir/editorial/rounded/double/vintage/neon/pastel/postcard). "
             + "Available LOCAL_AI tools: REMOVE_OBJECT (real maskAssetId required), REMOVE_BACKGROUND, "
-            + "UPSCALE (scale 2 or 4), DENOISE, AUTO_ENHANCE, FACE_RESTORE, "
+            + "UPSCALE (scale must be 2; do not substitute another scale), DENOISE, AUTO_ENHANCE, FACE_RESTORE, "
             + "MAKEUP (effect LIPSTICK/LIP_GLOSS/LIP_MATTE/EYESHADOW/EYELINER/EYEBROW_COLOR/BLUSH/"
             + "FOUNDATION/SKIN_SMOOTH/HAIR_COLOR/TEETH_WHITEN/EYE_COLOR/FACE_RELIGHT/UNDER_EYE_BRIGHTEN/CONTOUR/HIGHLIGHT, "
             + "color optional #RRGGBB, intensity 0..1, faceIndex 0..15; or preset NATURAL/DAILY/SOFT_GLAM/PARTY/NUDE/PEACH/FRESH/CLASSIC/WARM_BROWN/COOL/BRIGHT/SHARP with faceIndex and no effect). "
@@ -103,3 +103,4 @@ public class GeminiPlanClient {
         }
     }
 }
+// LUMINA_V53_X2_ONLY
