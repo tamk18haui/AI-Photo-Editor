@@ -154,3 +154,10 @@
 .n1-native-resolution button{border:1px solid #c9ace8;background:#f3eafb;color:#603a93;border-radius:7px;cursor:pointer;padding:5px 8px;font-weight:600}
 .n1-native-resolution button:hover{background:#e7d5fb}
 @media(max-width:720px){.n1-native-resolution{font-size:10px;gap:4px;padding:6px}}
+
+/* N3 editor polish: crop overlay is UI only; never rasterized into PNG. */
+.n1-crop-controls{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;width:100%;border-top:1px solid #e4ddeb;padding-top:5px}
+.n1-crop-controls label{display:flex;align-items:center;gap:5px;flex-wrap:wrap}.n1-crop-controls input{width:94px;accent-color:#8051c4}.n1-crop-controls small{color:#6a587f}
+.n1-crop-overlay{position:absolute;inset:0;z-index:12000;cursor:grab;touch-action:none;border:1px solid #fff;box-sizing:border-box;outline-offset:-3px;background:linear-gradient(to right,transparent 33.1%,#ffffffa8 33.2%,#ffffffa8 33.5%,transparent 33.6%,transparent 66.4%,#ffffffa8 66.5%,#ffffffa8 66.8%,transparent 66.9%),linear-gradient(to bottom,transparent 33.1%,#ffffffa8 33.2%,#ffffffa8 33.5%,transparent 33.6%,transparent 66.4%,#ffffffa8 66.5%,#ffffffa8 66.8%,transparent 66.9%);box-shadow:inset 0 0 0 1px #0006}
+.n1-crop-overlay:active{cursor:grabbing}.n1-crop-overlay:focus-visible{outline:2px solid #ba93ff}
+.n1-custom-crop{display:flex;align-items:end;gap:6px;flex-wrap:wrap;margin:9px 0}.n1-custom-crop label{font-size:12px;display:flex;flex-direction:column;gap:3px}.n1-custom-crop input{width:64px;box-sizing:border-box;padding:6px;border:1px solid #d6cde2;border-radius:6px}.n1-custom-crop button{padding:7px;border:1px solid #c9ace8;border-radius:6px;background:#f3eafb;color:#603a93;cursor:pointer}.n1-custom-crop button:disabled{opacity:.5;cursor:not-allowed}

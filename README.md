@@ -39,12 +39,12 @@ CREATE DATABASE IF NOT EXISTS ai_photo_editor
   CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
 ```
 
-Flyway trong backend tự tạo/cập nhật schema. Không import bộ SQL `database/REVIEW_ONLY_full_27_tables`, không xóa database của người khác để xử lý lỗi migration.
+Backend không chạy Flyway; Hibernate chỉ kiểm tra schema (`ddl-auto: validate`). **Database mới, trống:** chọn schema `ai_photo_editor` trong MySQL Workbench rồi chạy `database/INIT_SCHEMA.sql` một lần. **Database đã có dữ liệu:** sao lưu trước, không chạy lại INIT_SCHEMA, chỉ bổ sung những bảng/cột/index còn thiếu sau khi đối chiếu schema. Các SQL cũ nằm ở `database/legacy_schema_sql/` để tham khảo; không chạy hàng loạt. Không xóa database để xử lý lỗi.
 
 Mở `backend/.env` bằng trình soạn thảo, sửa các trường sau (thay nội dung mẫu bằng giá trị thật của bạn):
 
 ```dotenv
-SERVER_PORT=8081
+SERVER_PORT=8080
 DB_URL=jdbc:mysql://localhost:3306/ai_photo_editor?useUnicode=true&characterEncoding=utf8&connectionTimeZone=UTC
 DB_USERNAME=root
 DB_PASSWORD=YOUR_MYSQL_PASSWORD
@@ -103,11 +103,11 @@ Mở [http://localhost:5173](http://localhost:5173). Ba cửa sổ terminal sẽ
 | Dịch vụ | Địa chỉ |
 |---|---|
 | Frontend React + Vite | http://localhost:5173 |
-| Backend Spring Boot | http://localhost:8081 |
+| Backend Spring Boot | http://localhost:8080 |
 | AI Runner FastAPI (loopback, private) | http://127.0.0.1:8010 |
 | MySQL | localhost:3306 |
 
-Kiểm tra runner: `Invoke-RestMethod http://127.0.0.1:8010/health`. Backend có actuator health; nếu được phép truy cập, thử `Invoke-RestMethod http://localhost:8081/actuator/health`. Lỗi 401/403 ở endpoint được bảo vệ không đồng nghĩa process chưa chạy.
+Kiểm tra runner: `Invoke-RestMethod http://127.0.0.1:8010/health`. Backend có actuator health; nếu được phép truy cập, thử `Invoke-RestMethod http://localhost:8080/actuator/health`. Lỗi 401/403 ở endpoint được bảo vệ không đồng nghĩa process chưa chạy.
 
 Chạy riêng từng dịch vụ (mỗi cửa sổ PowerShell ở thư mục gốc ban đầu):
 
@@ -118,12 +118,13 @@ cd ai-runner
 
 ```powershell
 cd backend
-$env:SERVER_PORT='8081'
+$env:SERVER_PORT='8080'
 .\mvnw.cmd spring-boot:run
 ```
 
 ```powershell
 cd frontend
+$env:VITE_BACKEND_PROXY_TARGET="http://127.0.0.1:8080"
 npm.cmd run dev -- --port 5173 --strictPort
 ```
 
@@ -158,7 +159,7 @@ Dừng ba dịch vụ cũ, rồi chạy:
 ```text
 React + TypeScript (frontend)
           | /api
-Spring Boot + Java 21 (backend) ---- MySQL + Flyway
+Spring Boot + Java 21 (backend) ---- MySQL (schema SQL thủ công)
           |                          Cloudinary (ảnh)
           | private HTTP + token     Gemini API (N5)
 Python 3.11 + FastAPI (ai-runner)
@@ -198,9 +199,9 @@ Checkpoint gốc khoảng 1,6 GB; ba checkpoint bổ sung khoảng 235,5 MB. Cá
 | `git lfs` không có / file model khoảng 130 byte | Cài Git LFS; `git lfs install`; `git lfs pull`; kiểm tra quota và quyền truy cập |
 | `RPC failed`, `early EOF` khi tải MobileSAM | Dùng ZIP đúng commit và `Setup.ps1 -MobileSAMZip ...` |
 | `MODEL_CONFIG_MISSING` / `MODEL_LOAD_FAILED` | Chạy `Download-Models.ps1`; kiểm tra tên, size, log; không đổi tên pointer thành weight |
-| Port 8080/8081 không khớp | Backend 8081, Vite proxy 8081; dùng Start-All |
+| Port backend và Vite proxy không khớp | Mặc định backend 8080; dùng Start-All hoặc đặt VITE_BACKEND_PROXY_TARGET đúng port backend |
 | Port đã được dùng | Dừng process cũ của dự án; xem `Get-NetTCPConnection -State Listen` |
-| MySQL access denied / Flyway lỗi | Kiểm tra DB_URL, username/password, quyền database; không reset DB tùy tiện |
+| MySQL access denied / schema validation lỗi | Kiểm tra DB_URL, username/password, quyền database; không reset DB tùy tiện |
 | Runner 401 | Hai AI_RUNNER_TOKEN phải giống nhau; kiểm tra biến môi trường ghi đè |
 | Ảnh upload thất bại | Kiểm tra Cloudinary credentials, mạng, kích thước và log backend |
 | GPU không hiện hoặc graph fail | Kiểm tra driver, Detect-Hardware, thử native `-Runtime off` |
@@ -233,3 +234,11 @@ Nếu thay đổi code/model/driver làm graph cũ không còn tương thích, c
 - [Nguồn model V4](docs/MODEL-WEIGHTS-V4.md).
 
 **Phạm vi nghiệm thu:** source V4 đã có trên main; quy trình Windows trên máy khác, chất lượng Makeup Live V3, thời gian upscale ảnh lớn và từng cấu hình GPU vẫn cần kiểm thử thực tế. Các bước ở README không khẳng định mọi máy đã được test.
+
+## Báo cáo quản trị (N3)
+
+Đăng nhập tài khoản ADMIN → Quản trị hệ thống → Báo cáo. Chọn khoảng ngày (tối đa 366 ngày, UTC), loại báo cáo, rồi bấm Xem báo cáo. Dữ liệu truy vấn trực tiếp từ MySQL, chỉ tính bản ghi còn tồn tại. Trạng thái job là trạng thái hiện tại của các job tạo trong kỳ; dữ liệu snapshot là trạng thái tại thời điểm lập báo cáo. Báo cáo không chứa doanh thu vì chưa tích hợp thanh toán. API `GET /api/admin/reports?from=YYYY-MM-DD&to=YYYY-MM-DD` chỉ cho ADMIN đang hoạt động.
+
+- In / Lưu PDF: chọn Save as PDF hoặc Microsoft Print to PDF trong hộp thoại trình duyệt, khổ A4. Tắt Headers and footers nếu muốn bản in không có URL.
+- Excel (.xlsx): tải trực tiếp tệp nhiều sheet, số liệu thật theo bộ lọc đã áp dụng.
+- Không cần thêm bảng, cột hoặc thư viện bên ngoài.

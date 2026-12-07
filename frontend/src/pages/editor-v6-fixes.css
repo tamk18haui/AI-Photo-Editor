@@ -1,0 +1,18 @@
+/* LUMINA_N3_V6_PATCH_V3: targeted fixes, keep V6 design. */
+.lv3-root .lv3-top-left{flex:1 1 0;min-width:0;overflow:hidden}
+.lv3-root .lv3-top-left>button{flex:none}
+.lv3-root .lv3-project{flex:1 1 0;min-width:0;max-width:min(260px,100%);overflow:hidden}
+.lv3-root .lv3-project :is(strong,small){display:block;max-width:100%;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.lv3-root .lv3-top-actions{flex:0 1 auto;min-width:0}
+.lv3-root .lv3-top-actions>button{flex:none}
+.lv3-root .n1-layer-item{min-width:0;max-width:100%;overflow:hidden}
+.lv3-root .n1-layer-item>img,.lv3-root .n1-creative-thumb,.lv3-root .n1-layer-item>button{flex:none}
+.lv3-root .n1-layer-info{min-width:0;flex:1 1 0;overflow:hidden}
+.lv3-root .n1-layer-info :is(strong,small),.lv3-root .n1-layer-manager-actions>strong{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:100%;min-width:0}
+.lv3-root .n1-layer-manager-actions{grid-template-columns:minmax(0,1fr);min-width:0}
+.lv3-root .n1-layer-confirm{overflow-wrap:anywhere;max-width:100%}
+.lv3-root .lv3-message{flex:1 1 0;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.lv3-root .n1-panel-collapsed .n1-layer-manager-actions{display:none!important}
+.lv3-root .n1-custom-crop input{width:64px;max-width:100%;min-width:0}
+.lv3-root .n1-crop-overlay{z-index:100003;touch-action:none}
+@media(max-width:760px){.lv3-root .lv3-top-actions>button:not(.lv3-purple-button)>span{display:none}.lv3-root .lv3-project{max-width:100%}.lv3-root .n1-crop-controls{max-width:100%;flex-wrap:wrap}}

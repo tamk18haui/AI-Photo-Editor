@@ -10,7 +10,7 @@ import './n4-creative.css';
 type Point = { x: number; y: number };
 type Box = [number, number, number, number];
 type Tool = 'positive'|'negative'|'box'|'brush'|'erase'|'lasso';
-type Props = {mode:'makeup'|'remove';projectId:number;assetId:number|null;sourceUrl:string|null;disabled:boolean;onApply:(job:LocalAiJob)=>Promise<void>};
+type Props = {inlineMode?:boolean;inlineHost?:HTMLDivElement|null;mode:'makeup'|'remove';projectId:number;assetId:number|null;sourceUrl:string|null;disabled:boolean;onApply:(job:LocalAiJob)=>Promise<void>};
 const EFFECTS: {id:MakeupEffect;name:string;color?:string}[] = [
   {id:'LIPSTICK',name:'Son môi',color:'#b43a55'}, {id:'LIP_GLOSS',name:'Son bóng',color:'#d27c92'},
   {id:'BLUSH',name:'Má hồng',color:'#e58e9a'}, {id:'FOUNDATION',name:'Kem nền',color:'#e8bc9e'},
@@ -43,7 +43,7 @@ function errorText(e:unknown){
   return e instanceof Error?e.message:'Xử lý AI thất bại';
 }
 
-export default function N4CreativePanel({mode,projectId,assetId,sourceUrl,disabled,onApply}:Props){
+export default function N4CreativePanel({mode,projectId,assetId,sourceUrl,disabled,onApply,inlineMode=false,inlineHost}:Props){
   const [open,setOpen]=useState(true),[busy,setBusy]=useState(false),[phase,setPhase]=useState(''),[error,setError]=useState('');
   const [,setJobId]=useState<number|null>(null),[elapsed,setElapsed]=useState(0);
   const [result,setResult]=useState<LocalJob|null>(null),[mask,setMask]=useState<LocalJob|null>(null);
@@ -58,7 +58,7 @@ export default function N4CreativePanel({mode,projectId,assetId,sourceUrl,disabl
   const locked=disabled||busy||!assetId||!sourceUrl;
   useEffect(()=>{mounted.current=true;return()=>{mounted.current=false;abort.current?.abort();}},[]);
   useEffect(()=>{if(!busy)return;const start=Date.now();const t=window.setInterval(()=>setElapsed(Math.floor((Date.now()-start)/1000)),1000);return()=>window.clearInterval(t);},[busy]);
-  useEffect(()=>{if(!open)return;const prev=document.body.style.overflow;document.body.style.overflow='hidden';return()=>{document.body.style.overflow=prev;};},[open]);
+  useEffect(()=>{if(!open||inlineMode)return;const prev=document.body.style.overflow;document.body.style.overflow='hidden';return()=>{document.body.style.overflow=prev;};},[open,inlineMode]);
   function invalidate(){setMask(null);setResult(null);setView('source');setError('');}
   function reset(){setPoints([]);setBox(undefined);setBrush([]);setErase([]);setLasso(undefined);setDraft([]);stroke.current=null;invalidate();}
   function xy(e:PointerEvent<SVGSVGElement>):Point{const r=e.currentTarget.getBoundingClientRect();return {x:Math.max(0,Math.min(1,(e.clientX-r.left)/Math.max(1,r.width))),y:Math.max(0,Math.min(1,(e.clientY-r.top)/Math.max(1,r.height)))};}
@@ -82,10 +82,7 @@ export default function N4CreativePanel({mode,projectId,assetId,sourceUrl,disabl
   const handleMakeup=()=>void perform('Đang tạo ảnh makeup',async(a,s)=>{setResult(null);setView('source');const j=await n4LocalAiApi.renderMakeup({...a,faceIndex:face,effects,outputMode:'FINAL'});const r=await wait(j.jobId,s);if(mounted.current&&!s.aborted){setResult(r);setView('result');}});
   const handleMask=()=>void perform('Đang xác định vùng cần xóa',async(a,s)=>{setMask(null);setResult(null);setView('source');const p:SamSelectionParams={...(points.length?{points}:{}),...(box?{box}:{}),...(brush.length?{positiveBrushStrokes:brush}:{}),...(erase.length?{negativeBrushStrokes:erase}:{}),...(lasso?{lassoPolygon:lasso}:{}),outputMode:'MASK_ONLY'};const j=await n4LocalAiApi.smartSelection(a,p);const r=await wait(j.jobId,s);if(mounted.current&&!s.aborted){setMask(r);setView('mask');}});
   const handleRemove=()=>void perform('Đang xóa vật thể',async(a,s)=>{if(!mask?.resultAssetId)throw new Error('Chưa có mask hợp lệ.');setResult(null);const j=await n4LocalAiApi.removeObject(a,mask.resultAssetId);const r=await wait(j.jobId,s);if(mounted.current&&!s.aborted){setResult(r);setView('result');}});
-  return <section className="n4c-entry"><strong>{title}</strong><p>{mode==='makeup'?'12 hiệu ứng trang điểm mềm, giữ kết cấu ảnh và vùng khuôn mặt.':'Chọn vật thể cần xóa, xem trước vùng chọn và áp dụng kết quả.'}</p><button type="button" disabled={locked} onClick={()=>setOpen(true)}>Mở công cụ</button>{!assetId&&<small>Hãy chọn ảnh để bắt đầu.</small>}
-  {open&&createPortal(<div className="n4c-backdrop"><section className="n4c-dialog" role="dialog" aria-modal="true" aria-label={title} onKeyDown={e=>{if(e.key==='Escape'&&!busy)setOpen(false);}}>
-    <header><div><h2>{title}</h2><p>AI cục bộ · Hybrid FP32</p></div><button type="button" className="n4c-close" disabled={busy} onClick={()=>setOpen(false)} aria-label="Đóng">×</button></header>
-    <div className="n4c-body"><main className="n4c-main">
+  const stage=(<main className="n4c-main">
       <nav className="n4c-tabs" aria-label="Xem ảnh"><button type="button" aria-pressed={showSource} disabled={busy} onClick={()=>setView('source')}>Ảnh gốc{mode==='remove'?' / chọn vùng':''}</button>{mode==='remove'&&<button type="button" aria-pressed={view==='mask'} disabled={busy||!mask?.resultUrl} onClick={()=>setView('mask')}>Mask</button>}<button type="button" aria-pressed={view==='result'} disabled={busy||!result?.resultUrl} onClick={()=>setView('result')}>Kết quả</button></nav>
       <div className="n4c-stage">{displayUrl?<div className="n4c-image"><img key={displayUrl} src={displayUrl} draggable={false} alt={showSource?'Ảnh đang chỉnh':view==='mask'?'Mặt nạ: trắng là vùng xóa':'Kết quả AI'} onLoad={()=>setImageError(false)} onError={()=>setImageError(true)}/>
       {svgOverlay&&<svg viewBox="0 0 1000 1000" preserveAspectRatio="none" onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={()=>{stroke.current=null;setDraft([]);}} aria-label="Chọn vật thể">
@@ -96,11 +93,17 @@ export default function N4CreativePanel({mode,projectId,assetId,sourceUrl,disabl
       </svg>}{showSource&&mode==='makeup'&&faces.length>0&&<svg viewBox="0 0 1000 1000" preserveAspectRatio="none" style={{pointerEvents:'none'}} aria-hidden="true">{faces.map(f=>{const b=f.boundingBox;return <g key={f.faceIndex}>{outline([b.x,b.y,b.x+b.width,b.y+b.height],f.faceIndex===face?'#20c997':'#eab308')}</g>;})}</svg>}</div>:<p>Chưa có ảnh đã lưu.</p>}</div>
       {imageError&&<p role="alert" className="n4c-error">Không tải được ảnh xem trước. Kiểm tra kết nối hoặc URL ảnh.</p>}
       <small>{view==='mask'?'Vùng trắng sẽ bị xóa. Quay lại ảnh gốc để điều chỉnh vùng chọn.':view==='result'?'So sánh với ảnh gốc trước khi áp dụng.':'Ảnh nguồn của layer đang chọn. Không thay đổi ảnh gốc cho đến khi áp dụng.'}</small>
-    </main><aside className="n4c-controls">
+    </main>);
+  const controls=(<aside className="n4c-controls">
       {mode==='makeup'?<><button type="button" disabled={locked||imageError} onClick={handleDetect}>1. Nhận diện khuôn mặt</button>{faces.length>0&&<><label className="n4c-field">Khuôn mặt<select disabled={locked} value={face} onChange={e=>{setFace(Number(e.target.value));setResult(null);setView('source');}}>{faces.map(f=><option key={f.faceIndex} value={f.faceIndex}>Khuôn mặt {f.faceIndex+1}</option>)}</select></label><div className="n4p-presets"><strong>Phong cách</strong><div>{STYLE_PRESETS.map(p=><button type="button" key={p.name} title={p.description} disabled={locked} onClick={()=>usePreset(p)}>{p.name}</button>)}</div></div><div className="n4p-groups" aria-label="Nhóm hiệu ứng">{MAKEUP_GROUPS.map(g=><button type="button" key={g.name} disabled={locked} aria-pressed={makeupGroup===g.name} onClick={()=>setMakeupGroup(g.name)}>{g.name}</button>)}</div>{makeupGroup==='Môi'&&<div className="n4p-swatches" aria-label="Bảng màu son">{LIP_COLORS.map((c,i)=><button type="button" key={c} disabled={locked} title={`Màu son ${i+1}`} aria-label={`Màu son ${i+1}`} aria-pressed={(settings.LIPSTICK?.color??EFFECTS[0].color)===c} style={{backgroundColor:c}} onClick={()=>update('LIPSTICK',{color:c,intensity:settings.LIPSTICK?.intensity||.45})}/>)}</div>}<small>{effects.length} hiệu ứng đang bật · 100% là mức tối đa an toàn theo từng vùng.</small><div className="n4c-effects n4p-effects">{visibleEffects.map(e=><label key={e.id}><span>{e.name} <b>{Math.round((settings[e.id]?.intensity??0)*100)}%</b></span><div>{e.color&&<input type="color" aria-label={'Màu '+e.name} disabled={locked} value={settings[e.id]?.color??e.color} onChange={ev=>update(e.id,{color:ev.target.value})}/>}<input aria-label={e.name} type="range" min="0" max="100" value={Math.round((settings[e.id]?.intensity??0)*100)} disabled={locked} onChange={ev=>update(e.id,{intensity:Number(ev.target.value)/100})}/></div></label>)}</div><button type="button" disabled={locked} onClick={()=>{setSettings({});setResult(null);setView('source');}}>Đặt lại hiệu ứng</button><button type="button" className="n4c-primary" disabled={locked||!effects.length} onClick={handleMakeup}>2. Xem thử trang điểm</button></>}</>:<><p>Chấm xanh vào vật thể, chấm đỏ vào phần muốn giữ. Có thể khoanh khung hoặc dùng cọ.</p><div className="n4c-tools">{TOOLS.map(([id,label])=><button type="button" aria-pressed={tool===id} key={id} disabled={locked} onClick={()=>{setTool(id);setView('source');}}>{label}</button>)}</div><button type="button" disabled={locked} onClick={reset}>Xóa vùng chọn</button><button type="button" className="n4c-primary" disabled={locked||!hasPrompt||imageError} onClick={handleMask}>1. Tạo mask</button><button type="button" className="n4c-primary" disabled={locked||!mask?.resultAssetId||imageError} onClick={handleRemove}>2. Xóa vật thể</button><small>Cọ và lasso là gợi ý phân vùng AI, không phải nét xóa trực tiếp. Kiểm tra mask trước khi xóa.</small></>}
       {busy&&<div role="status" className="n4c-progress"><strong>{phase}…</strong><progress/><small>{elapsed} giây</small></div>}{error&&<p role="alert" className="n4c-error">{error}</p>}
       {result?.resultAssetId&&<button type="button" className="n4c-primary" disabled={locked||imageError} onClick={()=>void perform('Đang áp dụng kết quả',async()=>{await onApply(result);})}>Áp dụng vào ảnh</button>}
       <small>Chỉ bấm áp dụng khi kết quả đạt yêu cầu. Đóng công cụ không làm thay đổi ảnh đang chỉnh.</small>
-    </aside></div></section></div>,document.body)}
+    </aside>);
+  if(inlineMode)return <section className="n4c-entry n5-selection-controls"><strong>{title}</strong>{controls}{inlineHost&&createPortal(stage,inlineHost)}</section>;
+  return <section className="n4c-entry"><strong>{title}</strong><p>{mode==='makeup'?'12 hiệu ứng trang điểm mềm, giữ kết cấu ảnh và vùng khuôn mặt.':'Chọn vật thể cần xóa, xem trước vùng chọn và áp dụng kết quả.'}</p><button type="button" disabled={locked} onClick={()=>setOpen(true)}>Mở công cụ</button>{!assetId&&<small>Hãy chọn ảnh để bắt đầu.</small>}
+  {open&&createPortal(<div className="n4c-backdrop"><section className="n4c-dialog" role="dialog" aria-modal="true" aria-label={title} onKeyDown={e=>{if(e.key==='Escape'&&!busy)setOpen(false);}}>
+    <header><div><h2>{title}</h2><p>AI cục bộ · Hybrid FP32</p></div><button type="button" className="n4c-close" disabled={busy} onClick={()=>setOpen(false)} aria-label="Đóng">×</button></header>
+    <div className="n4c-body">{stage}{controls}</div></section></div>,document.body)}
   </section>;
 }

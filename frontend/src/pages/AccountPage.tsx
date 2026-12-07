@@ -5,6 +5,7 @@ import { ArrowLeft, UserRound, KeyRound, Link2, LogOut, Save, Eye, EyeOff, Shiel
 import { Link, useNavigate } from 'react-router-dom';
 import SiteHeader from '../layouts/SiteHeader';
 import { apiClient } from '../services/apiClient';
+import { adminApi } from '../services/adminApi';
 import { authSession } from '../services/authSession';
 import GoogleAuthButton from '../components/GoogleAuthButton';
 import PasswordStrengthHint from '../components/PasswordStrengthHint';
@@ -15,6 +16,7 @@ const tabs = [{id:'profile' as const,icon:UserRound,label:'Thông tin cá nhân'
 export default function AccountPage() {
   const navigate=useNavigate();
   const [tab,setTab]=useState<Tab>('profile');
+  const [isAdmin,setIsAdmin]=useState(false);
   const [profile,setProfile]=useState<Profile|null>(null);
   const [name,setName]=useState('');
   const [current,setCurrent]=useState(''); const [password,setPassword]=useState(''); const [confirm,setConfirm]=useState('');
@@ -23,6 +25,8 @@ export default function AccountPage() {
   useEffect(()=>{
     if(!authSession.isLoggedIn()){navigate('/login',{replace:true});return;}
     let active=true;
+    setIsAdmin(false);
+    void adminApi.me().then(me=>{if(active)setIsAdmin(me.role==='ADMIN');}).catch(()=>{if(active)setIsAdmin(false);});
     apiClient.get<Profile>('/users/me').then(({data})=>{if(active){setProfile(data);setName(data.displayName??'');setMessage('');}}).catch((e:unknown)=>{if(!active)return;if(axios.isAxiosError(e)&&e.response?.status===401){authSession.clear();navigate('/login',{replace:true});}else setMessage('Không tải được thông tin tài khoản. Vui lòng kiểm tra Backend.');}).finally(()=>{if(active)setLoading(false);});
     return ()=>{active=false;};
   },[navigate,retry]);
@@ -35,7 +39,7 @@ export default function AccountPage() {
   return <div className="site-page lumina-account-page"><SiteHeader/><main className="lumina-account-main">
     <Link to="/projects" className="account-back"><ArrowLeft size={17}/> Dự án của tôi</Link>
     <div className="account-heading"><span>KHÔNG GIAN CÁ NHÂN</span><h1>Tài khoản của tôi</h1><p>Quản lý thông tin cá nhân, mật khẩu và phương thức đăng nhập.</p></div>
-    <div className="account-layout"><aside className="account-sidebar"><div className="account-identity"><div className="account-avatar">{profile?.avatarUrl?<img src={profile.avatarUrl} alt="Ảnh đại diện"/>:<UserRound size={40}/>}</div><h2>{profile?.displayName||'Người dùng Lumina'}</h2><p>{profile?.email||(loading?'Đang tải...':'Chưa tải được email')}</p></div><nav aria-label="Cài đặt tài khoản">{tabs.map(({id,icon:Icon,label})=><button type="button" key={id} disabled={busy} onClick={()=>select(id)} aria-current={tab===id?'page':undefined} className={tab===id?'active':''}><Icon size={20}/>{label}</button>)}</nav><button className="account-logout" disabled={busy} onClick={()=>void logout()}><LogOut size={19}/> Đăng xuất</button></aside>
+    <div className="account-layout"><aside className="account-sidebar"><div className="account-identity"><div className="account-avatar">{profile?.avatarUrl?<img src={profile.avatarUrl} alt="Ảnh đại diện"/>:<UserRound size={40}/>}</div><h2>{profile?.displayName||'Người dùng Lumina'}</h2><p>{profile?.email||(loading?'Đang tải...':'Chưa tải được email')}</p></div><nav aria-label="Cài đặt tài khoản">{tabs.map(({id,icon:Icon,label})=><button type="button" key={id} disabled={busy} onClick={()=>select(id)} aria-current={tab===id?'page':undefined} className={tab===id?'active':''}><Icon size={20}/>{label}</button>)}</nav>{isAdmin&&<Link to="/admin" className="account-secondary"><ShieldCheck size={18}/> Quản trị hệ thống</Link>}<button className="account-logout" disabled={busy} onClick={()=>void logout()}><LogOut size={19}/> Đăng xuất</button></aside>
     <section className="account-panel"><div className="account-panel-head"><ShieldCheck size={26}/><div><h2>{tabs.find(t=>t.id===tab)?.label}</h2><p>{tab==='profile'?'Cập nhật tên hiển thị của bạn.':tab==='password'?'Bảo vệ tài khoản bằng mật khẩu mạnh.':'Sử dụng Google để đăng nhập thuận tiện hơn.'}</p></div></div>
     {loading?<p role="status">Đang tải thông tin tài khoản...</p>:!profile?<div><p>Chưa thể tải hồ sơ.</p><button className="account-submit" onClick={()=>{setLoading(true);setRetry(v=>v+1);}}>Thử lại</button></div>:<>
     {tab==='profile'&&<form className="account-form" onSubmit={e=>void save(e)}><label>Email<input type="email" value={profile.email} readOnly/><small>Email đăng nhập không thể thay đổi tại đây.</small></label><label>Tên hiển thị<input value={name} maxLength={100} required onChange={e=>setName(e.target.value)}/></label><div className="account-form-actions"><button type="button" className="account-secondary" disabled={busy} onClick={()=>{setName(profile.displayName??'');notify('');}}>Hoàn tác</button><button type="submit" className="account-submit" disabled={busy}><Save size={17}/>{busy?'Đang lưu...':'Lưu thông tin'}</button></div></form>}

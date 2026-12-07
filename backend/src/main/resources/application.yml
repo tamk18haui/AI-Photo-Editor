@@ -27,8 +27,9 @@ spring:
         jdbc:
           time_zone: UTC
 
-  flyway:
-    enabled: true
+  sql:
+    init:
+      mode: never
 
   jackson:
     default-property-inclusion: non_null
