@@ -544,7 +544,7 @@ export default function EditorPage(){
     if(id.startsWith('frame-')){setFrameCommand({seq:Date.now()+Math.random(),frame:id.slice(6)});return;}
     if(id==='n4-makeup'||id==='n4-removeObject')return;
     if(N4_TOOLS[id])return;
-    if(id==='prompt'){if(image)setGeminiOpen(true);else setStatus('Hãy mở một ảnh trước khi dùng Gemini');return;}
+    if(id==='prompt'){if(projectReady&&!assetBusy&&!projectBusy)setGeminiOpen(true);else setStatus('Hãy chờ Project tải xong.');return;}
     if(id==='rotate')mutate({rotation:(edits.rotation+90)%360});
     if(id==='flip')mutate({flipped:!edits.flipped});
     if(id==='auto')mutate({brightness:108,contrast:108,saturation:110,lux:105});
@@ -633,7 +633,7 @@ export default function EditorPage(){
           {active==='ai'&&selected==='prompt'&&<div className="lv3-ai-box"><strong><Sparkles size={17}/> Lệnh chỉnh ảnh thông minh</strong>
           <p> Mô tả những thay đổi bạn muốn thực hiện.
               AI sẽ hỗ trợ chỉnh sửa ảnh theo yêu cầu.</p>
-            <button type="button" disabled={!image} onClick={()=>setGeminiOpen(true)}><WandSparkles size={17}/> Nhập câu lệnh</button></div>}
+            <button type="button" disabled={!projectReady||assetBusy||projectBusy} onClick={()=>setGeminiOpen(true)}><WandSparkles size={17}/> Nhập câu lệnh</button></div>}
 
           {active === 'design' && selected === 'text' && (
             <div className="lv3-settings v44-text-tools">
@@ -834,7 +834,7 @@ export default function EditorPage(){
         <div className="n1-versions-list">{versionsBusy&&versions.length===0?<p>Đang tải phiên bản…</p>:versions.length===0?<p>Chưa có mốc lưu. Đặt tên và tạo mốc đầu tiên để giữ lại trạng thái bạn thích.</p>:versions.map(v=><div className="n1-versions-item" key={v.versionId}><div><strong>{v.label||`Mốc #${v.versionId}`}</strong><small>{new Date(v.createdAt).toLocaleString('vi-VN')}</small></div><button type="button" disabled={versionsBusy||assetBusy||projectBusy} onClick={()=>void restoreVersion(v)}>Khôi phục</button></div>)}</div>
       </section>
     </div>}
-    {geminiOpen&&image&&<GeminiChat projectId={projectId} originalPreview={image} createSource={currentImageForGemini}
+    {geminiOpen&&projectReady&&<GeminiChat projectId={projectId} originalPreview={image??''} createSource={currentImageForGemini}
       onPreviewEditorTools={(steps:Step[])=>layersBridgeRef.current.previewCommands(steps)}
       onApplyEditorTools={(steps:Step[],version:number)=>layersBridgeRef.current.applyCommands(steps,version)}
       onFlushEditor={()=>layersBridgeRef.current.flush()}
