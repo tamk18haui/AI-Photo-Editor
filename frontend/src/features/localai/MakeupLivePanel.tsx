@@ -1,3 +1,4 @@
+/* LUMINA_UI_V6 */
 import { useEffect, useRef, useState } from 'react';
 import { n4LocalAiApi } from '../../services/n4LocalAiApi';
 import type { FaceData, MakeupEffect, MakeupSetting } from '../../services/n4LocalAiApi';
@@ -63,7 +64,7 @@ export default function MakeupLivePanel({projectId,assetId,sourceUrl,disabled,on
  const blocked=disabled||detecting||applying||face===null;
  async function apply(){if(blocked||running||!requestId||rendered!==requestId||face===null||finalAbort.current)return;const c=new AbortController();finalAbort.current=c;setApplying(true);setError('');try{const receipt=await n4LocalAiApi.renderMakeup({projectId,assetId,faceIndex:face,effects,outputMode:'FINAL'});const job=await n4LocalAiApi.waitForJob(receipt.jobId,{signal:c.signal,timeoutMs:900_000});if(!mounted.current||c.signal.aborted)return;if(job.projectId!==projectId||(job.inputAssetId!=null&&job.inputAssetId!==assetId))throw Error('Sai ảnh kết quả');await onApply(job);}catch(e){if(mounted.current&&!c.signal.aborted)setError(msg(e));}finally{finalAbort.current=null;if(mounted.current)setApplying(false);}}
  return <section className="ml-panel" aria-label="Makeup trực tiếp"><div className="ml-header"><strong>Makeup</strong><small>16 hiệu ứng · xem trên canvas</small></div>
- <div className="ml-status" role="status">{detecting?'Đang nhận diện khuôn mặt…':applying?'Đang render ảnh gốc và lưu…':running?'Đang cập nhật ảnh…':face===null?'Chưa nhận diện được mặt':requestId&&rendered!==requestId?'Đang chuẩn bị xem trước…':`Đã nhận diện ${faces.length} khuôn mặt`}</div>
+ <div className="ml-status" role="status">{detecting?'Đang nhận diện khuôn mặt…':applying?'Đang áp dụng kết quả…':running?'Đang cập nhật ảnh…':face===null?'Chưa nhận diện được mặt':requestId&&rendered!==requestId?'Đang chuẩn bị xem trước…':`Đã nhận diện ${faces.length} khuôn mặt`}</div>
  {!detecting&&face===null&&<button type="button" onClick={()=>setDetectRetry(v=>v+1)}>Thử nhận diện lại</button>}
  {faces.length>1&&<label className="ml-face">Khuôn mặt<select disabled={blocked} value={face??''} onChange={e=>{setFace(Number(e.target.value));setCompare(false);setPreviewUrl(null);}}>{faces.map(f=><option key={f.faceIndex} value={f.faceIndex}>Khuôn mặt {f.faceIndex+1}</option>)}</select></label>}
  <nav className="ml-tabs" aria-label="Nhóm makeup">{groups.map(g=><button key={g} type="button" aria-pressed={g===group} onClick={()=>setGroup(g)}>{g}</button>)}</nav>
