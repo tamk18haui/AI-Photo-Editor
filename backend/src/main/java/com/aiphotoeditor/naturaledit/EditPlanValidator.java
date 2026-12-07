@@ -24,7 +24,7 @@ public class EditPlanValidator {
             "angle", "brightness", "contrast", "saturation", "lux", "blur",
             "temperature", "highlights", "maskAssetId", "backgroundAssetId",
             "text", "color", "fontSize", "fontFamily", "preset", "frame", "shape", "backgroundType",
-            "effect", "faceIndex", "intensity", "feather");
+            "effect", "faceIndex", "intensity", "feather", "relative");
     private static final Set<String> FILTERS = Set.of("original","bw","vintage","warm","cool",
             "vivid","soft","dramatic","golden","portrait","peach","cream","blush","fade",
             "street","urban","cinema","night","steel","neon-night","forest",
@@ -62,6 +62,7 @@ public class EditPlanValidator {
                 if (prompt.isEmpty() || prompt.length() > 1400) throw invalid("Gemini step needs a prompt");
             }
             if ("FRONTEND".equals(executor) && "ADJUST".equals(tool)) {
+                if (args.has("relative") && (!args.path("relative").isInt() || args.path("relative").asInt() != 1)) throw invalid("Invalid relative adjustment");
                 for (String name : List.of("brightness", "contrast", "saturation", "lux", "highlights", "blur", "temperature")) {
                     if (!args.has(name)) continue;
                     if (!args.path(name).isNumber() || !Double.isFinite(args.path(name).asDouble()))
@@ -105,9 +106,10 @@ public class EditPlanValidator {
                 throw invalid("Local object removal requires a real maskAssetId from Selection UI");
             }
             if ("LOCAL_AI".equals(executor) && "MAKEUP".equals(tool)) {
-                if (!Set.of("LIPSTICK","LIP_GLOSS","EYESHADOW","EYELINER","EYEBROW_COLOR",
+                if (args.has("preset") && (!N5MakeupPresets.supports(args.path("preset").asText("")) || args.has("effect"))) throw invalid("Invalid makeup preset");
+                if (!args.has("preset") && !Set.of("LIPSTICK","LIP_GLOSS","EYESHADOW","EYELINER","EYEBROW_COLOR",
                         "BLUSH","FOUNDATION","SKIN_SMOOTH","HAIR_COLOR","TEETH_WHITEN",
-                        "EYE_COLOR","FACE_RELIGHT").contains(args.path("effect").asText("")))
+                        "EYE_COLOR","FACE_RELIGHT","LIP_MATTE","UNDER_EYE_BRIGHTEN","CONTOUR","HIGHLIGHT").contains(args.path("effect").asText("")))
                     throw invalid("Unsupported Local AI makeup effect");
                 if (args.has("color")&&!args.path("color").asText("").matches("#[0-9a-fA-F]{6}"))
                     throw invalid("Invalid makeup color");

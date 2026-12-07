@@ -1,275 +1,116 @@
 import { useEffect, useRef, useState } from 'react';
-import type { FormEvent } from 'react';
+import type { FormEvent, MouseEvent } from 'react';
 import { Check, Image as ImageIcon, LoaderCircle, Send, Sparkles, X } from 'lucide-react';
 import { awaitJob, executeFrontendStep, geminiJobsApi } from './geminiJobsApi';
 import { canApplyEditableCommands } from './editorToolAdapter';
 import type { Job, Plan, Run, Step } from './geminiJobsApi';
+import { n4LocalAiApi } from '../../services/n4LocalAiApi';
+import { authSession } from '../../services/authSession';
+import BatchPanel from './BatchPanel';
 import './gemini.css';
 
-type Message = { id:number; role:'user'|'assistant'; text:string };
-type PendingPlan = { plan:Plan; assetId:number; stateVersion:number };
+type Message = { id:string; role:'user'|'assistant'; text:string };
 type Props = { projectId:number; originalPreview:string; createSource:()=>Promise<Blob>;
-               onPreviewEditorTools:(steps:Step[])=>Promise<Blob>;
-               onApplyEditorTools:(steps:Step[],expectedStateVersion:number)=>Promise<void>;
-               onFlushEditor:()=>Promise<void>;
-               onApplied:()=>void; onClose:()=>void };
+  onPreviewEditorTools:(steps:Step[])=>Promise<Blob>;
+  onApplyEditorTools:(steps:Step[],expectedStateVersion:number)=>Promise<void>;
+  onFlushEditor:()=>Promise<void>; onApplied:()=>void; onClose:()=>void };
+type Draft = { url:string; steps:Step[]; job:Job|null; blob:Blob|null };
+type Prepared = { assetId:number; version:number };
+type Request = { prompt:string; source:Prepared; context:string[] };
+type Pending = {kind:'text';request:Request} | {kind:'execute';request:Request;plan:Plan;paid:boolean;flatten:boolean} | {kind:'create';prompt:string;version:number};
+type Mask = {source:Prepared;job:Job;sourceUrl:string};
+const labels:Record<string,string>={ROTATE:'Xoay ảnh',FLIP:'Lật ảnh',CROP:'Cắt ảnh',ADJUST:'Điều chỉnh ánh sáng và màu',ADD_TEXT:'Thêm chữ',ADD_STICKER:'Thêm sticker',ADD_SHAPE:'Thêm hình khối',SET_FILTER:'Áp bộ lọc',SET_BACKGROUND:'Đổi nền canvas',SET_FRAME:'Đổi khung',REMOVE_BACKGROUND:'Tách nền',REMOVE_OBJECT:'Xóa vật thể',UPSCALE:'Tăng độ phân giải',DENOISE:'Khử nhiễu',AUTO_ENHANCE:'Cải thiện ảnh',FACE_RESTORE:'Phục hồi khuôn mặt',MAKEUP:'Trang điểm',GENERATIVE_EDIT:'Chỉnh ảnh sáng tạo',REMOVE:'Xóa bằng Gemini',REPLACE:'Thay thế nội dung',BACKGROUND:'Thay cảnh',FILL:'Lấp vùng ảnh',EXPAND:'Mở rộng ảnh',RELIGHT:'Đổi ánh sáng',HAIRSTYLE:'Đổi kiểu tóc'};
+const suggestions=['Xóa nền ảnh','Tăng sáng nhẹ','Làm nét x2','Thêm chữ "Lumina" ở góc dưới phải','Tô son nhẹ','Chuyển sang đen trắng'];
+const failIfAborted=(s:AbortSignal)=>{if(s.aborted)throw new DOMException('Đã dừng','AbortError');};
+const renumber=(steps:Step[])=>steps.map((s,i)=>({...s,order:i+1}));
+function codeOf(e:unknown):string|undefined{const x=e as {response?:{data?:{code?:string};status?:number}};return x?.response?.data?.code;}
+function errorText(e:unknown){const x=e as {response?:{status?:number;data?:{code?:string;message?:string}}};const status=x?.response?.status;const code=codeOf(e);
+  if(status===429)return 'Gemini đã hết lượt hoặc đang quá tải. Hãy thử lại sau khi kiểm tra hạn mức.';
+  if(status===503||code==='GEMINI_NOT_CONFIGURED')return 'Gemini chưa sẵn sàng. Kiểm tra API key và model ở backend; các công cụ local vẫn có thể dùng.';
+  if(status===409)return 'Dự án đã thay đổi. Đóng trợ lý rồi mở lại để không áp dụng lên phiên bản cũ.';
+  if(status===401||status===403)return 'Phiên đăng nhập hoặc quyền truy cập không hợp lệ. Hãy đăng nhập lại.';
+  if(code==='INVALID_EDIT_PLAN')return 'Tôi chưa tìm được chuỗi công cụ hợp lệ. Bạn hãy mô tả rõ hơn hoặc chọn trực tiếp công cụ trong Editor.';
+  return x?.response?.data?.message || (e instanceof Error?e.message:'Không thể xử lý yêu cầu.');}
+function historyKey(projectId:number){try{const token=authSession.getAccessToken();if(!token)return '';const raw=token.split('.')[1].replace(/-/g,'+').replace(/_/g,'/');const payload=JSON.parse(atob(raw.padEnd(Math.ceil(raw.length/4)*4,'='))) as {sub?:string};return payload.sub?'lumina-n5-v4:'+encodeURIComponent(payload.sub)+':'+projectId:'';}catch{return '';}}
+function loadMessages(key:string):Message[]{try{const x=JSON.parse(key?sessionStorage.getItem(key)||'[]':'[]');return Array.isArray(x)?x.filter(m=>m&&typeof m.id==='string'&&['user','assistant'].includes(m.role)&&typeof m.text==='string').slice(-60):[];}catch{return [];}}
+function readableStep(s:Step){const a=s.arguments;const extra=s.tool==='UPSCALE'?` ×${a.scale??2}`:s.tool==='ADD_TEXT'?` “${String(a.text??'')}”`:s.tool==='ROTATE'?` ${a.angle??90}°`:s.tool==='SET_BACKGROUND'&&a.color?` (${a.color})`:'';return (labels[s.tool]??s.tool)+extra;}
 
-/** Uses N3 Project/Asset/History and N4's shared Job Core, without direct model credentials. */
 export default function GeminiFullChat({projectId,originalPreview,createSource,onPreviewEditorTools,onApplyEditorTools,onFlushEditor,onApplied,onClose}:Props){
-  const [mode,setMode]=useState<'command'|'create'>('command');
-  const [input,setInput]=useState('');
-  const [busy,setBusy]=useState(false);
-  const [error,setError]=useState('');
-  const [messages,setMessages]=useState<Message[]>([]);
-  const [previewUrl,setPreviewUrl]=useState('');
-  const basePreviewRef=useRef(originalPreview);
-  const [resultJob,setResultJob]=useState<Job|null>(null);
-  const [draftAssetId,setDraftAssetId]=useState<number|null>(null);
-  const [plan,setPlan]=useState<PendingPlan|null>(null);
-  const [pendingCreate,setPendingCreate]=useState<string|null>(null);
-  const [pendingEditorPlan,setPendingEditorPlan]=useState<Plan|null>(null);
-  const [costAcknowledged,setCostAcknowledged]=useState(false);
-  const [stage,setStage]=useState('');
-  const [activeJobId,setActiveJobId]=useState<number|null>(null);
-  const activeRunRef=useRef<number|null>(null);
-  const versionRef=useRef<number|null>(null);
-  const abortRef=useRef<AbortController|null>(null);
-  const localPreviewRef=useRef<string|null>(null);
-  const scrollRef=useRef<HTMLDivElement>(null);
-  const seq=useRef(0);
-  useEffect(()=>{scrollRef.current?.scrollTo({top:scrollRef.current.scrollHeight,behavior:'smooth'});},[messages,busy,plan]);
-  useEffect(()=>()=>{abortRef.current?.abort();if(localPreviewRef.current)URL.revokeObjectURL(localPreviewRef.current);},[]);
-  useEffect(() => {
-  let active = true;
-  let snapshotUrl: string | null = null;
-
-  const loadCurrentImage = async () => {
-    try {
-      const blob = await createSource();
-      const url = URL.createObjectURL(blob);
-
-      if (!active) {
-        URL.revokeObjectURL(url);
-        return;
-      }
-
-      snapshotUrl = url;
-      basePreviewRef.current = url;
-      setPreviewUrl(url);
-    } catch (error) {
-      console.error('Cannot render current editor image', error);
-
-      if (active) {
-        basePreviewRef.current = originalPreview;
-        setPreviewUrl(originalPreview);
-      }
-    }
+  const [mode,setMode]=useState<'command'|'create'|'batch'>(originalPreview?'command':'create');
+  const [input,setInput]=useState(''); const [busy,setBusy]=useState(false); const [ready,setReady]=useState(false); const [stage,setStage]=useState(''); const [progress,setProgress]=useState<number|null>(null); const [error,setError]=useState('');
+  const [key]=useState(()=>historyKey(projectId));const [messages,setMessages]=useState<Message[]>(()=>loadMessages(key));
+  const [base,setBase]=useState(originalPreview); const [drafts,setDrafts]=useState<Draft[]>([]); const [compare,setCompare]=useState(false);
+  const [pending,setPending]=useState<Pending|null>(null);const [consent,setConsent]=useState(false);const [flattenConsent,setFlattenConsent]=useState(false);
+  const [maskMode,setMaskMode]=useState(false);const [mask,setMask]=useState<Mask|null>(null);const [maskPoint,setMaskPoint]=useState<{x:number;y:number}|null>(null); const [lastPrompt,setLastPrompt]=useState('');
+  const versionRef=useRef<number|null>(null); const sourceCache=useRef<{blob:Blob;assetId:number}|null>(null);const originalBlob=useRef<Blob|null>(null);
+  const urls=useRef(new Set<string>());const controllerRef=useRef<AbortController|null>(null);const activeRun=useRef<number|null>(null);const activeJob=useRef<number|null>(null);const mounted=useRef(true);const scroll=useRef<HTMLDivElement>(null); const composer=useRef<HTMLTextAreaElement>(null);
+  const draft=drafts.at(-1);const currentUrl=draft?.url||base;const display=mask?.job.resultUrl||(compare?base:currentUrl);const locked=!ready||busy||!!pending||maskMode||!!mask;
+  useEffect(()=>{mounted.current=true;let alive=true;
+    async function initialize(){try{await onFlushEditor();const before=await geminiJobsApi.context(projectId);const blob=originalPreview?await createSource():null;const after=await geminiJobsApi.context(projectId);if(!alive)return;if(before.stateVersion!==after.stateVersion)throw Error('Dự án đã thay đổi trong khi dựng ảnh. Hãy mở lại trợ lý.');versionRef.current=after.stateVersion;if(blob){originalBlob.current=blob;const url=URL.createObjectURL(blob);urls.current.add(url);setBase(url);}setReady(true);}catch(e){if(alive)setError(errorText(e));}}
+    void initialize();return()=>{alive=false;mounted.current=false;controllerRef.current?.abort();urls.current.forEach(u=>URL.revokeObjectURL(u));urls.current.clear();};},[]); // snapshot and version must correspond to the same editor state
+  useEffect(()=>{if(key)try{sessionStorage.setItem(key,JSON.stringify(messages.slice(-60)));}catch{/* private browsing */}},[messages,key]);
+  useEffect(()=>{scroll.current?.scrollTo({top:scroll.current.scrollHeight,behavior:'smooth'});},[messages,busy,pending,mask]);
+  const say=(role:Message['role'],text:string)=>{if(mounted.current)setMessages(prev=>[...prev,{id:crypto.randomUUID(),role,text}].slice(-60));};
+  const addDraft=(next:Draft)=>{if(!mounted.current)return;setDrafts(prev=>[...prev.slice(-19),next]);setCompare(false);setMask(null);setMaskMode(false);setMaskPoint(null);};
+  const resetMask=()=>{setMaskMode(false);setMask(null);setMaskPoint(null);};
+  const setApproval=(p:Pending|null)=>{setConsent(false);setFlattenConsent(false);setPending(p);};
+  const checkVersion=async()=>{await onFlushEditor();const context=await geminiJobsApi.context(projectId);if(versionRef.current!==null&&context.stateVersion!==versionRef.current)throw Error('Dự án đã thay đổi. Mở lại trợ lý để làm việc trên bản mới.');versionRef.current=context.stateVersion;return context.stateVersion;};
+  const prepare=async(signal:AbortSignal):Promise<Prepared>=>{const version=await checkVersion();failIfAborted(signal);if(draft?.job?.resultAssetId&&!draft.steps.length)return {assetId:draft.job.resultAssetId,version};const blob=draft?.blob||originalBlob.current||await createSource();failIfAborted(signal);if(sourceCache.current?.blob===blob)return {assetId:sourceCache.current.assetId,version};const saved=await geminiJobsApi.upload(projectId,blob);failIfAborted(signal);sourceCache.current={blob,assetId:saved.assetId};return {assetId:saved.assetId,version};};
+  const watch=async(id:number,signal:AbortSignal):Promise<Job>=>{activeJob.current=id;if(signal.aborted){await geminiJobsApi.cancel(id).catch(()=>{});failIfAborted(signal);}const j=await awaitJob(id,x=>{if(mounted.current){setProgress(x.progress);setStage(x.status==='QUEUED'?'Đang xếp hàng':x.status==='RUNNING'?'Đang xử lý ảnh…':x.status==='COMPLETED'?'Đang chuẩn bị bản xem trước':x.error||'Tác vụ đã dừng');}},signal);if(j.status!=='COMPLETED'||!j.resultAssetId||!j.resultUrl)throw Error(j.error||'Tác vụ không hoàn thành');failIfAborted(signal);return j;};
+  const runSteps=async(source:Prepared,plan:Plan,paid:boolean,signal:AbortSignal)=>{let run:Run=await geminiJobsApi.execute(projectId,source.assetId,source.version,plan,paid);activeRun.current=run.runId;try{for(let count=0;count<20&&run.status==='RUNNING';count++){failIfAborted(signal);const step=run.nextStep;if(!step)throw Error('Thiếu bước trong kế hoạch.');setStage(`Bước ${step.order}/${run.totalSteps}: ${readableStep(step)}`);setProgress(null);if(step.executor==='FRONTEND'){const id=await executeFrontendStep(projectId,run.currentAssetId,step);failIfAborted(signal);run=await geminiJobsApi.advance(run.runId,step.order,id);}else{if(!run.pendingJobId)throw Error('Thiếu tác vụ AI.');try{await watch(run.pendingJobId,signal);}catch(e){if(!signal.aborted)await geminiJobsApi.advance(run.runId,step.order).catch(()=>{});throw e;}run=await geminiJobsApi.advance(run.runId,step.order);}}
+      failIfAborted(signal);if(run.status!=='COMPLETED')throw Error('Chuỗi thao tác chưa hoàn tất.');const j=await geminiJobsApi.job(run.runId);if(!j.resultUrl||!j.resultAssetId)throw Error('Thiếu ảnh kết quả.');return j;
+    }catch(e){await geminiJobsApi.cancelRun(run.runId).catch(()=>{});throw e;}finally{activeRun.current=null;}};
+  async function task(fn:(signal:AbortSignal)=>Promise<void>,initial='Đang chuẩn bị…'){
+    if(controllerRef.current)return;const c=new AbortController();controllerRef.current=c;setBusy(true);setStage(initial);setProgress(null);setError('');try{await fn(c.signal);}catch(e){if(c.signal.aborted){say('assistant','Đã dừng thao tác. Bản xem trước trước đó vẫn được giữ.');}else{setError(errorText(e));say('assistant','Chưa thực hiện xong yêu cầu này. Bản xem trước trước đó vẫn được giữ.');}}finally{if(controllerRef.current===c){controllerRef.current=null;activeJob.current=null;activeRun.current=null;if(mounted.current){setBusy(false);setProgress(null);setStage('');}}}}
+  const runPlan=async(request:Request,plan:Plan,paid:boolean,signal:AbortSignal)=>{
+    if(canApplyEditableCommands(plan.steps)&&!draft?.job){const steps=renumber([...(draft?.steps??[]),...plan.steps]);if(steps.length>40)throw Error('Bản nháp đã có nhiều thao tác. Hãy áp dụng trước khi tiếp tục.');setStage('Đang xem trước trên các layer có thể chỉnh sửa');const blob=await onPreviewEditorTools(steps);failIfAborted(signal);const url=URL.createObjectURL(blob);urls.current.add(url);addDraft({url,steps,blob,job:null});say('assistant','Đã '+plan.steps.map(readableStep).join(', ').toLowerCase()+'. Bạn có thể chỉnh tiếp hoặc áp dụng để lưu các layer.');return;}
+    const result=await runSteps(request.source,plan,paid,signal);failIfAborted(signal);addDraft({url:result.resultUrl!,steps:[],blob:null,job:result});say('assistant','Xong rồi! Tôi đã thực hiện '+plan.steps.map(readableStep).join(', ').toLowerCase()+'. Bạn có thể so sánh với ảnh gốc hoặc tiếp tục chỉnh.');
   };
-
-  void loadCurrentImage();
-
-  return () => {
-    active = false;
-
-    if (snapshotUrl) {
-      URL.revokeObjectURL(snapshotUrl);
-    }
+  const handlePlan=async(request:Request,allowText:boolean,signal:AbortSignal)=>{if(allowText){if(await checkVersion()!==request.source.version)throw Error('Dự án đã thay đổi.');failIfAborted(signal);}let proposal;try{proposal=await geminiJobsApi.plan(projectId,request.source.assetId,request.source.version,request.prompt,request.context,allowText,signal);}catch(e){if(codeOf(e)==='GEMINI_TEXT_CONFIRMATION_REQUIRED'&&!allowText){setApproval({kind:'text',request});say('assistant','Yêu cầu này cần phân tích thêm. Bạn có thể cho phép Gemini Text đọc ảnh và câu lệnh, hoặc diễn đạt cụ thể hơn để dùng công cụ có sẵn.');return;}throw e;}failIfAborted(signal);
+    const plan=proposal.plan;if(!plan.steps.length){say('assistant',plan.question||'Bạn muốn chỉnh phần nào?');return;}
+    const editable=canApplyEditableCommands(plan.steps)&&!draft?.job;const paid=plan.steps.some(s=>s.executor==='GEMINI_IMAGE');
+    if(!editable&&plan.steps.some(s=>s.executor==='FRONTEND'&&((s.tool==='SET_FRAME'&&!['simple','polaroid','gold','noir'].includes(String(s.arguments.frame)))||(s.tool==='SET_BACKGROUND'&&s.arguments.backgroundType==='transparent'))))throw Error('Thao tác nền trong suốt hoặc khung này cần layer riêng. Hãy áp dụng bản nháp trước rồi dùng Editor.');
+    const flatten=!editable&&(!!draft?.steps.length||plan.steps.some(s=>s.executor==='FRONTEND'));
+    if(paid||flatten){setApproval({kind:'execute',request,plan,paid,flatten});say('assistant',paid?'Tôi đã chuẩn bị các bước. Một phần cần Gemini Image; hãy xem lại trước khi chạy.':'Chuỗi này cần kết xuất một ảnh tổng hợp. Hãy xác nhận nếu bạn muốn tiếp tục.');return;}
+    await runPlan(request,plan,false,signal);
   };
-}, []);
-  const say=(role:Message['role'],text:string)=>setMessages(list=>[...list,{id:++seq.current,role,text}]);
-  const validateMixedSteps=(steps:Step[])=>{
-    // These are real layer properties; once a local/remote AI operation has rasterized
-    // the composition, setting them on a PNG would produce the wrong result.
-    const unsupported=steps.find(step=>step.executor==='FRONTEND'&&(
-      (step.tool==='SET_FRAME'&&!['simple','polaroid','gold','noir'].includes(String(step.arguments.frame)))||
-      (step.tool==='SET_BACKGROUND'&&step.arguments.backgroundType==='transparent')));
-    if(unsupported)throw new Error('Thao tác nền trong suốt/khung này chỉ hiển thị chính xác trên layer chỉnh sửa được. Hãy thực hiện lệnh đó riêng, sau đó chạy các công cụ AI khác.');
-  };
-  const prepare=async(needsImage:boolean)=>{
-    await onFlushEditor();
-    const current=await geminiJobsApi.context(projectId);
-    if(versionRef.current!==null && current.stateVersion!==versionRef.current)
-      throw new Error('Project đã thay đổi. Hãy tải lại Editor để tránh áp dụng lên bản cũ.');
-    versionRef.current=current.stateVersion;
-    if(!needsImage)return {assetId:null,version:current.stateVersion};
-    if(draftAssetId)return {assetId:draftAssetId,version:current.stateVersion};
-    const saved=await geminiJobsApi.upload(projectId,await createSource());
-    return {assetId:saved.assetId,version:current.stateVersion};
-  };
-  const watch=async(jobId:number,signal:AbortSignal):Promise<Job>=>{
-    setActiveJobId(jobId);
-    const result=await awaitJob(jobId,job=>setStage(job.stage||job.status),signal);
-    if(result.status!=='COMPLETED'||!result.resultAssetId||!result.resultUrl)
-      throw new Error(result.error||`Tác vụ dừng: ${result.errorCode||result.status}`);
-    return result;
-  };
-  const finishPreview=(result:Job)=>{
-    setResultJob(result);setDraftAssetId(result.resultAssetId);setPreviewUrl(result.resultUrl||basePreviewRef.current);
-    say('assistant','Đã có bản xem trước. Có thể chỉnh tiếp, chọn Áp dụng hoặc hủy mà không đổi ảnh đang lưu.');
-  };
-
-  async function runSteps(draft:PendingPlan,paidOperationConfirmed:boolean,signal:AbortSignal){
-    let run:Run=await geminiJobsApi.execute(projectId,draft.assetId,draft.stateVersion,
-      draft.plan,paidOperationConfirmed);
-    activeRunRef.current=run.runId;
-    try{
-    if(signal.aborted)throw new Error('Đã dừng');
-    for(let guard=0;guard<20&&run.status==='RUNNING';guard++){
-      if(signal.aborted)throw new Error('Đã dừng');
-      const step=run.nextStep;if(!step)break;
-      setStage(`Bước ${step.order}/${run.totalSteps}: ${step.tool}`);
-      if(step.executor==='FRONTEND'){
-        const output=await executeFrontendStep(projectId,run.currentAssetId,step);
-        run=await geminiJobsApi.advance(run.runId,step.order,output);
-      }else{
-        if(!run.pendingJobId)throw new Error('Kế hoạch thiếu Job cho bước AI');
-        try{await watch(run.pendingJobId,signal);}
-        catch(error){
-          // Reconcile the parent Job on child failure; do not leave it RUNNING indefinitely.
-          if(!signal.aborted)await geminiJobsApi.advance(run.runId,step.order).catch(()=>{});
-          throw error;
-        }
-        run=await geminiJobsApi.advance(run.runId,step.order);
-      }
-    }
-    if(run.status!=='COMPLETED')throw new Error(`Lệnh chưa hoàn tất (${run.stage})`);
-    finishPreview(await geminiJobsApi.job(run.runId));
-    }catch(error){
-      await geminiJobsApi.cancelRun(run.runId).catch(()=>{});
-      throw error;
-    }finally{activeRunRef.current=null;}
-  }
-
-  async function send(event:FormEvent<HTMLFormElement>){
-    event.preventDefault();const prompt=input.trim();
-    if(busy||plan||pendingCreate||pendingEditorPlan||!prompt||prompt.length>1500)return;
-    setBusy(true);setError('');setInput('');say('user',prompt);
-    const controller=new AbortController();abortRef.current=controller;
-    try{
-      const {assetId,version}=await prepare(mode!=='create');
-      if(mode==='command'){
-        if(!assetId)throw new Error('Chưa có ảnh để lập kế hoạch');
-        setStage('Đang tìm công cụ phù hợp');
-        const proposal=await geminiJobsApi.plan(projectId,assetId,version,prompt);
-        const draft={plan:proposal.plan,assetId,stateVersion:version};
-        const paid=proposal.plan.steps.some(step=>step.executor==='GEMINI_IMAGE');
-        if(!canApplyEditableCommands(proposal.plan.steps))validateMixedSteps(proposal.plan.steps);
-        if(paid){
-          setCostAcknowledged(false);setPlan(draft);
-          say('assistant','Các công cụ web/local chưa đủ cho toàn bộ yêu cầu. Có bước cần Gemini tạo/chỉnh ảnh và có thể phát sinh phí. Xem và xác nhận riêng nếu muốn tiếp tục.');
-        }else if(canApplyEditableCommands(proposal.plan.steps)){
-          if(resultJob)throw new Error('Hãy Áp dụng hoặc hủy ảnh xem trước hiện tại trước khi chỉnh các layer.');
-          setStage('Đang tạo bản xem trước từ các layer thật');
-          const preview=await onPreviewEditorTools(proposal.plan.steps);
-          if(localPreviewRef.current)URL.revokeObjectURL(localPreviewRef.current);
-          const objectUrl=URL.createObjectURL(preview);
-          localPreviewRef.current=objectUrl;
-          setPreviewUrl(objectUrl);
-          setPendingEditorPlan(proposal.plan);
-          say('assistant',`Đã xem trước ${proposal.plan.steps.length} thay đổi trên công cụ Editor. Bấm Áp dụng nếu muốn giữ các layer chỉnh sửa được và có Undo/Redo.`);
-        }else{
-          say('assistant',`Đã chọn ${proposal.plan.steps.length} công cụ web/local. Đang tự động thực hiện theo thứ tự.`);
-          await runSteps(draft,false,controller.signal);
-        }
-      }else{
-        setCostAcknowledged(false);setPendingCreate(prompt);
-        say('assistant','Tạo ảnh mới cần Gemini Image và có thể phát sinh phí. Xác nhận riêng bên dưới nếu muốn tạo.');
-      }
-    }catch(err){setError(err instanceof Error?err.message:'Không thể thực hiện Gemini');setInput(prompt);}
-    finally{setActiveJobId(null);setStage('');setBusy(false);abortRef.current=null;}
-  }
-
-  async function executePlan(){
-    if(!plan||busy||!costAcknowledged)return;
-    setBusy(true);setError('');const controller=new AbortController();abortRef.current=controller;
-    try{
-      const draft=plan;
-      setPlan(null);
-      setCostAcknowledged(false);
-      await runSteps(draft,true,controller.signal);
-    }catch(err){setError(err instanceof Error?err.message:'Không thể thực thi kế hoạch');}
-    finally{setActiveJobId(null);setStage('');setBusy(false);abortRef.current=null;}
-  }
-
-  async function confirmCreate(){
-    if(!pendingCreate||!costAcknowledged||busy)return;
-    setBusy(true);setError('');const controller=new AbortController();abortRef.current=controller;
-    try{
-      const {version}=await prepare(false);
-      const prompt=pendingCreate;
-      setPendingCreate(null);setCostAcknowledged(false);setStage('Đang tạo ảnh với Gemini');
-      const receipt=await geminiJobsApi.createText(projectId,prompt,version,true);
-      finishPreview(await watch(receipt.jobId,controller.signal));
-    }catch(err){setError(err instanceof Error?err.message:'Không thể tạo ảnh');}
-    finally{setActiveJobId(null);setStage('');setBusy(false);abortRef.current=null;}
-  }
-
-  async function apply(){
-    if((!resultJob&&!pendingEditorPlan)||versionRef.current===null||busy)return;
-    setBusy(true);setError('');
-    try{
-      if(pendingEditorPlan){
-        const context=await geminiJobsApi.context(projectId);
-        if(context.stateVersion!==versionRef.current)throw new Error('Project đã thay đổi từ khi xem trước. Hãy tạo lại lệnh.');
-        await onApplyEditorTools(pendingEditorPlan.steps,versionRef.current);
-        setPendingEditorPlan(null);onClose();
-      }else if(resultJob){
-        await geminiJobsApi.apply(projectId,resultJob.jobId,versionRef.current);onApplied();
-      }
-    }
-    catch(err){setError(err instanceof Error?err.message:'Không thể lưu vào History');setBusy(false);}
-  }
-  async function stop(){
-    abortRef.current?.abort();
-    const runId=activeRunRef.current;
-    if(runId){await geminiJobsApi.cancelRun(runId).catch(()=>{});activeRunRef.current=null;}
-    else if(activeJobId)await geminiJobsApi.cancel(activeJobId).catch(()=>{});
-    setStage('Đã gửi yêu cầu dừng');
-  }
-
-  return <div className="n5-backdrop" role="presentation">
-    <section className="n5-modal" role="dialog" aria-modal="true" aria-label="Gemini Chat chỉnh ảnh">
-      <div className="n5-preview-pane">
-        <header className="n5-pane-head"><span><ImageIcon size={18}/> Xem trước ảnh</span><button type="button" onClick={onClose} aria-label="Đóng" disabled={busy}><X size={19}/></button></header>
-        <div className="n5-preview-stage">
-          {previewUrl ? (
-            <img
-              src={previewUrl}
-              alt="Ảnh Editor hiện tại"
-            />
-          ) : (
-            <span>Đang dựng ảnh từ các layer...</span>
-      )}
+  const context=()=>messages.slice(-8).map(m=>`${m.role==='user'?'Người dùng':'Trợ lý'}: ${m.text}`.slice(0,500));
+  const sendPrompt=(raw:string)=>{const prompt=raw.trim();if(locked||!prompt||prompt.length>1500||controllerRef.current)return;setInput('');setLastPrompt(prompt);say('user',prompt);const recent=context();void task(async signal=>{
+    if(mode==='create'){const version=await checkVersion();failIfAborted(signal);setApproval({kind:'create',prompt,version});say('assistant','Tôi có thể tạo ảnh mới từ mô tả này bằng Gemini Image.');return;}
+    if(!currentUrl)throw Error('Chưa có ảnh. Chọn chế độ Tạo ảnh hoặc mở một ảnh trong Editor.');
+    const norm=prompt.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/đ/g,'d');
+    if(/^(xoa|bo|loai bo)\s+(vat the|nguoi|chiec xe|cai cay|doi tuong)/.test(norm)&&!/(nen|roi|\bva\b|sau do)/.test(norm)){setMaskMode(true);setCompare(false);say('assistant','Bạn hãy chấm vào vật thể cần xóa trong ảnh. Tôi sẽ dùng N4 tạo mask để bạn kiểm tra trước khi xóa.');return;}
+    await handlePlan({prompt,source:await prepare(signal),context:recent},false,signal);
+  });};
+  function send(e:FormEvent<HTMLFormElement>){e.preventDefault();sendPrompt(input);}
+  const confirm=()=>{if(!pending||busy)return;const p=pending;if((p.kind==='text'||p.kind==='create'||(p.kind==='execute'&&p.paid))&&!consent)return;if(p.kind==='execute'&&p.flatten&&!flattenConsent)return;setApproval(null);void task(async signal=>{if(p.kind==='text'){await handlePlan(p.request,true,signal);}else if(p.kind==='execute'){if(await checkVersion()!==p.request.source.version)throw Error('Phiên bản dự án đã đổi.');await runPlan(p.request,p.plan,p.paid,signal);}else{if(await checkVersion()!==p.version)throw Error('Phiên bản dự án đã đổi.');failIfAborted(signal);const receipt=await geminiJobsApi.createText(projectId,p.prompt,p.version,true);const j=await watch(receipt.jobId,signal);addDraft({url:j.resultUrl!,steps:[],job:j,blob:null});say('assistant','Ảnh mới đã sẵn sàng. Bạn có thể chỉnh tiếp hoặc áp dụng vào dự án.');setMode('command');}});};
+  const stop=async()=>{controllerRef.current?.abort();const runId=activeRun.current;const jobId=activeJob.current;if(runId)await geminiJobsApi.cancelRun(runId).catch(()=>{});else if(jobId)await geminiJobsApi.cancel(jobId).catch(()=>{});setStage('Đang dừng…');};
+  const apply=()=>{if(!draft||locked||versionRef.current===null)return;void task(async signal=>{const version=await checkVersion();failIfAborted(signal);if(draft.steps.length){await onApplyEditorTools(draft.steps,version);onClose();}else if(draft.job){await geminiJobsApi.apply(projectId,draft.job.jobId,version);onApplied();}},'Đang lưu kết quả vào Project…');};
+  const chooseMask=(e:MouseEvent<HTMLImageElement>)=>{if(!maskMode||mask||busy)return;const rect=e.currentTarget.getBoundingClientRect();setMaskPoint({x:Math.max(0,Math.min(1,(e.clientX-rect.left)/rect.width)),y:Math.max(0,Math.min(1,(e.clientY-rect.top)/rect.height))});};
+  const makeMask=()=>{if(!maskPoint||busy)return;const point=maskPoint;void task(async signal=>{const source=await prepare(signal);const receipt=await n4LocalAiApi.smartSelection({projectId,assetId:source.assetId},{points:[{...point,label:1}],outputMode:'MASK_ONLY'});const job=await watch(receipt.jobId,signal);setMask({source,job,sourceUrl:currentUrl});say('assistant','Vùng trắng trên mask sẽ bị xóa. Kiểm tra trước khi tiếp tục.');},'Đang nhận diện vật thể…');};
+  const removeMask=()=>{if(!mask?.job.resultAssetId||busy)return;if(draft?.steps.length&&!flattenConsent){setError('Xác nhận gộp bản nháp trước khi xử lý vùng chọn.');return;}const selected=mask;void task(async signal=>{if(await checkVersion()!==selected.source.version)throw Error('Ảnh nguồn đã đổi.');const result=await runSteps(selected.source,{steps:[{order:1,executor:'LOCAL_AI',tool:'REMOVE_OBJECT',arguments:{maskAssetId:selected.job.resultAssetId!}}]},false,signal);addDraft({url:result.resultUrl!,steps:[],job:result,blob:null});say('assistant','Tôi đã xóa vật thể theo vùng bạn xác nhận.');setFlattenConsent(false);});};
+  const close=()=>{if(busy)return;if(draft&&!window.confirm('Bỏ bản xem trước chưa áp dụng? Ảnh đã lưu trong Project sẽ không thay đổi.'))return;onClose();};
+  const startMask=()=>{if(!currentUrl||locked)return;setMaskMode(true);setCompare(false);setMaskPoint(null);setFlattenConsent(false);say('assistant','Chấm vào vật thể bạn muốn xóa, sau đó bấm Tạo vùng chọn.');};
+  const undoDraft=()=>{if(locked)return;setDrafts(v=>v.slice(0,-1));setCompare(false);say('assistant','Đã quay lại bản xem trước trước đó.');};
+  const costRequired=pending&&(pending.kind==='text'||pending.kind==='create'||(pending.kind==='execute'&&pending.paid));
+  const blockedConfirm=!!(costRequired&&!consent)||(pending?.kind==='execute'&&pending.flatten&&!flattenConsent);
+  return <div className="n5-backdrop"><section className="n5-modal" role="dialog" aria-modal="true" aria-label="Lumina AI Assistant">
+    <div className="n5-preview-pane"><header className="n5-pane-head"><div><span className="n5-kicker">LUMINA STUDIO / AI</span><strong><ImageIcon size={17}/> Bản xem trước</strong></div><div className="n5-top-actions"><button type="button" disabled={locked||!draft} onClick={undoDraft}>Hoàn tác nháp</button><button type="button" disabled={busy||!draft||!!mask||maskMode||!base} aria-pressed={compare} onClick={()=>setCompare(v=>!v)}>{compare?'Kết quả':'Ảnh gốc'}</button></div></header>
+      <div className="n5-preview-stage">{display?<div className={'n5-image-wrap'+(maskMode&&!mask?' n5-selecting':'')}><img src={display} draggable={false} onClick={chooseMask} alt={mask?'Mask vùng chọn':compare?'Ảnh gốc':'Ảnh đang xem trước'}/>{maskMode&&!mask&&maskPoint&&<i className="n5-point" style={{left:`${maskPoint.x*100}%`,top:`${maskPoint.y*100}%`}}/>}</div>:<div className="n5-empty"><ImageIcon size={48}/><h3>Chưa có ảnh</h3><p>Tạo ảnh mới bằng AI hoặc mở ảnh từ Editor.</p></div>}</div>
+      {maskMode&&<div className="n5-maskbar">{mask?<><span>Trắng = vùng sẽ xóa</span>{!!draft?.steps.length&&<label><input type="checkbox" checked={flattenConsent} onChange={e=>setFlattenConsent(e.target.checked)}/> Đồng ý kết xuất layer</label>}<button type="button" disabled={busy} onClick={()=>setMask(null)}>Chọn lại</button><button type="button" disabled={busy||!!draft?.steps.length&&!flattenConsent} onClick={removeMask}>Xóa vùng này</button></>:<><span>Chấm vào vật thể</span><button type="button" disabled={busy||!maskPoint} onClick={makeMask}>Tạo vùng chọn</button></>}<button type="button" disabled={busy} onClick={resetMask}>Hủy</button></div>}
+      <footer className="n5-preview-footer"><span>{mask?'Kiểm tra vùng chọn':draft?'Bản nháp · Chưa áp dụng':'Ảnh dự án chưa thay đổi'}{draft&&<small>{draft.steps.length?'Giữ nguyên layer chỉnh sửa được':'Kết quả AI dạng ảnh tổng hợp'}</small>}</span><button className="n5-apply" type="button" disabled={!draft||locked||mode==='batch'} onClick={apply}><Check size={17}/> Áp dụng vào Editor</button></footer>
     </div>
-        <footer className="n5-preview-footer"><span>{pendingEditorPlan?'Bản xem trước · Layer chưa thay đổi':resultJob?'Đã lưu Asset · Chưa áp dụng':'Project vẫn nguyên trạng'}</span>
-          <button className="n5-apply" type="button" disabled={(!resultJob&&!pendingEditorPlan)||busy} onClick={()=>void apply()}><Check size={17}/> Áp dụng vào Editor</button></footer>
-      </div>
-      <div className="n5-chat-pane">
-        <header className="n5-chat-head"><span className="n5-avatar"><Sparkles size={21}/></span><span><strong>Chỉnh ảnh bằng câu lệnh</strong></span></header>
-        <nav className="n5-modes" aria-label="Chế độ chỉnh ảnh">
-          <button type="button" className={mode==='command'?'active':''} disabled={busy||!!plan||!!pendingCreate} onClick={()=>setMode('command')}>Lệnh thông minh</button>
-          <button type="button" className={mode==='create'?'active':''} disabled={busy||!!plan||!!pendingCreate} onClick={()=>setMode('create')}>Tạo ảnh bằng AI (có phí)</button>
-        </nav>
-        <div className="n5-chat-scroll" ref={scrollRef} aria-live="polite">
-          <div className="n5-welcome"><Sparkles size={26}/><strong>Bạn muốn chỉnh gì trên ảnh?</strong><p>Ví dụ: “Xoay phải 90 độ, tăng sáng 20% rồi làm nét x2”.</p></div>
-          {messages.map(m=><div key={m.id} className={`n5-bubble n5-${m.role}`}>{m.text}</div>)}
-          {plan&&<div className="n5-plan"><strong>Cần Gemini Image — có thể phát sinh phí</strong><p>Công cụ miễn phí được ưu tiên; chuỗi dưới đây chứa thao tác tạo/chỉnh ảnh bằng Gemini. Ảnh sẽ chưa được áp dụng cho tới khi bạn bấm Áp dụng.</p><ol>{plan.plan.steps.map(s=><li key={s.order}><b>{s.tool}</b> — {s.executor==='GEMINI_IMAGE'?'Gemini (có phí)':s.executor==='LOCAL_AI'?'AI local':'Công cụ web'}<small className="n5-plan-args">{JSON.stringify(s.arguments)}</small></li>)}</ol>
-            <label className="n5-cost"><input type="checkbox" checked={costAcknowledged} onChange={event=>setCostAcknowledged(event.target.checked)} /> Tôi đồng ý dùng Gemini Image và hiểu có thể phát sinh phí API.</label>
-            <div className="n5-plan-buttons"><button type="button" disabled={busy} onClick={()=>{setPlan(null);setCostAcknowledged(false);}}>Hủy</button><button type="button" disabled={busy||!costAcknowledged} onClick={()=>void executePlan()}>Xác nhận dùng Gemini</button></div></div>}
-          {pendingCreate&&<div className="n5-plan"><strong>Xác nhận tạo ảnh bằng Gemini</strong><p>Lệnh: {pendingCreate}</p><p>Thao tác này gọi API tạo ảnh và có thể phát sinh phí.</p>
-            <label className="n5-cost"><input type="checkbox" checked={costAcknowledged} onChange={event=>setCostAcknowledged(event.target.checked)} /> Tôi đồng ý dùng Gemini Image.</label>
-            <div className="n5-plan-buttons"><button type="button" disabled={busy} onClick={()=>{setPendingCreate(null);setCostAcknowledged(false);}}>Hủy</button><button type="button" disabled={busy||!costAcknowledged} onClick={()=>void confirmCreate()}>Tạo ảnh</button></div></div>}
-          {pendingEditorPlan&&<div className="n5-plan"><strong>Công cụ Editor đã tạo ảnh xem trước</strong><ol>{pendingEditorPlan.steps.map(s=><li key={s.order}><b>{s.tool}</b></li>)}</ol>
-            <div className="n5-plan-buttons"><button type="button" disabled={busy} onClick={()=>{setPendingEditorPlan(null);setPreviewUrl(basePreviewRef.current);if(localPreviewRef.current)URL.revokeObjectURL(localPreviewRef.current);localPreviewRef.current=null;}}>Hủy bản xem trước</button><button type="button" disabled={busy} onClick={()=>void apply()}>Áp dụng và giữ layer</button></div></div>}
-          {busy&&<div className="n5-wait"><LoaderCircle className="n5-spin" size={17}/>{stage||'Đang xử lý...'}</div>}
-          {busy&&<button type="button" className="n5-stop" onClick={()=>void stop()}>Dừng xử lý</button>}
-          {error&&<p className="n5-error" role="alert">{error}</p>}
-        </div>
-        <form className="n5-composer" onSubmit={send}>
-          <textarea value={input} onChange={e=>setInput(e.target.value)} maxLength={1500} rows={3} disabled={busy||!!plan||!!pendingCreate||!!pendingEditorPlan} placeholder={mode==='command'?'Ví dụ: Xóa nền rồi làm nét x2':'Mô tả ảnh cần tạo bằng Gemini...'} aria-label="Nhập lệnh chỉnh ảnh" onKeyDown={e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.nativeEvent.isComposing){e.preventDefault();e.currentTarget.form?.requestSubmit();}}}/>
-          <div className="n5-composer-bottom"><small>{input.length}/1500 · Enter để gửi</small><button type="submit" disabled={busy||!!plan||!!pendingCreate||!!pendingEditorPlan||!input.trim()}><Send size={16}/> Thực hiện</button></div>
-        </form>
-      </div>
-    </section>
-  </div>;
+    <div className="n5-chat-pane"><header className="n5-chat-head"><span className="n5-avatar"><Sparkles size={22}/></span><div className="n5-head-title"><strong>Lumina Assistant</strong><small>Trợ lý chỉnh ảnh · Ưu tiên công cụ local</small></div><button className="n5-icon-button" type="button" disabled={busy} onClick={close} aria-label="Đóng trợ lý"><X size={20}/></button></header>
+      <nav className="n5-modes" aria-label="Chế độ">{([['command','Chỉnh ảnh'],['create','Tạo ảnh'],['batch','Hàng loạt']] as const).map(([id,name])=><button key={id} type="button" aria-pressed={mode===id} className={mode===id?'active':''} disabled={locked} onClick={()=>setMode(id)}>{name}</button>)}</nav>
+      {mode==='batch'?<BatchPanel projectId={projectId}/>:<><div className="n5-chat-scroll" ref={scroll} aria-live="polite"><div className="n5-welcome"><span className="n5-kicker">AI EDITING ASSISTANT</span><h3>Bạn muốn ảnh trông như thế nào?</h3><p>Mô tả tự nhiên. Tôi sẽ chọn công cụ phù hợp, giữ bản gốc và chỉ lưu khi bạn bấm Áp dụng.</p><div className="n5-suggestions">{(mode==='create'?['Phong cảnh núi lúc bình minh','Poster tối giản màu xanh']:suggestions).map(s=><button type="button" key={s} disabled={locked} onClick={()=>{setInput(s);composer.current?.focus();}}>{s}</button>)}</div></div>
+      {messages.map(m=><div key={m.id} className={'n5-message n5-'+m.role}><div className="n5-message-label">{m.role==='assistant'?'Lumina':'Bạn'}</div><div className="n5-bubble">{m.text}</div></div>)}
+      {pending&&<div className="n5-plan"><strong>{pending.kind==='text'?'Cho phép phân tích bằng Gemini Text?':pending.kind==='create'?'Tạo ảnh mới':'Xem lại kế hoạch'}</strong>{pending.kind==='text'?<p>Gemini Text sẽ nhận ảnh, câu lệnh và tối đa 8 tin nhắn gần đây. Có thể sử dụng quota hoặc phát sinh phí. Không gọi Gemini Image ở bước này.</p>:pending.kind==='create'?<p>{pending.prompt}</p>:<ol>{pending.plan.steps.map(s=><li key={s.order}>{readableStep(s)} <small>{s.executor==='GEMINI_IMAGE'?'Gemini Image':s.executor==='LOCAL_AI'?'Local AI':'Editor'}</small></li>)}</ol>}
+        {costRequired&&<label className="n5-cost"><input type="checkbox" checked={consent} onChange={e=>setConsent(e.target.checked)}/> Tôi đồng ý gửi dữ liệu đến Gemini {pending.kind==='text'?'Text':'Image'} và hiểu có thể phát sinh phí API.</label>}{pending.kind==='execute'&&pending.flatten&&<label className="n5-cost"><input type="checkbox" checked={flattenConsent} onChange={e=>setFlattenConsent(e.target.checked)}/> Đồng ý kết xuất ảnh tổng hợp; một số layer trong bản nháp có thể không còn sửa riêng được.</label>}
+        <div className="n5-plan-buttons"><button type="button" onClick={()=>{setApproval(null);say('assistant','Đã bỏ yêu cầu. Bạn có thể thử một câu lệnh khác.');}}>Hủy</button><button type="button" disabled={blockedConfirm||busy} onClick={confirm}>Tiếp tục</button></div></div>}
+      {!ready&&!error&&<div className="n5-wait" role="status"><LoaderCircle size={18} className="n5-spin"/> Đang đồng bộ dự án…</div>}{busy&&<div className="n5-wait" role="status"><LoaderCircle size={18} className="n5-spin"/><span>{stage}{progress!==null&&` · ${progress}%`}</span>{!stage.startsWith('Đang lưu')&&<button type="button" onClick={()=>void stop()}>Dừng</button>}</div>}
+      {busy&&progress!==null&&<progress className="n5-progress" max={100} value={Math.max(0,Math.min(100,progress))}/>}
+      {error&&<div className="n5-error" role="alert">{error}{lastPrompt&&!busy&&!pending&&<button type="button" onClick={()=>{setInput(lastPrompt);setError('');composer.current?.focus();}}>Sửa / gửi lại lệnh</button>}</div>}</div>
+      <form className="n5-composer" onSubmit={send}><div className="n5-quick"><button type="button" disabled={locked||!currentUrl||mode!=='command'} onClick={startMask}>Chọn vật thể</button><button type="button" disabled={locked} onClick={()=>{if(!messages.length||window.confirm('Xóa lịch sử chat của dự án trong tab này?'))setMessages([]);}}>Xóa hội thoại</button></div><textarea ref={composer} value={input} maxLength={1500} rows={3} disabled={locked} onChange={e=>setInput(e.target.value)} placeholder={mode==='create'?'Mô tả ảnh bạn muốn tạo…':'Ví dụ: làm ảnh sáng hơn một chút…'} aria-label="Nhập yêu cầu" onKeyDown={e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.nativeEvent.isComposing){e.preventDefault();e.currentTarget.form?.requestSubmit();}}}/><div className="n5-composer-bottom"><small>Enter gửi · Shift+Enter xuống dòng</small><button type="submit" disabled={locked||!input.trim()}><Send size={17}/> Gửi</button></div></form></>}
+    </div>
+  </section></div>;
 }

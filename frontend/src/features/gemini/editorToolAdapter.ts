@@ -64,7 +64,9 @@ export function applyEditableCommands(current:EditorComposition,steps:Step[],
         for(const key of present){
           const minimum=key==='temperature'?-100:0;
           const maximum=key==='temperature'?100:key==='blur'?20:200;
-          photo[key]=number(args,key,key==='temperature'||key==='blur'?0:100,minimum,maximum);
+          const value=number(args,key,key==='temperature'||key==='blur'?0:100,minimum,maximum);
+          photo[key]=args.relative===1&&key!=='temperature'&&key!=='blur'
+            ? Math.max(minimum,Math.min(maximum,(photo[key]??100)*value/100)) : value;
         }
       }
     }else if(step.tool==='ADD_TEXT'||step.tool==='ADD_STICKER'||step.tool==='ADD_SHAPE'){

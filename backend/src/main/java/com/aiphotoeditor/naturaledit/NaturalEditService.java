@@ -51,6 +51,11 @@ public class NaturalEditService {
     }
 
     public PlanResponse plan(long projectId, long assetId, long stateVersion, String prompt) {
+        return plan(projectId, assetId, stateVersion, prompt, List.of(), false);
+    }
+
+    public PlanResponse plan(long projectId, long assetId, long stateVersion, String prompt,
+                             List<String> context, boolean allowTextPlanning) {
         checkSource(projectId, assetId, stateVersion);
         if (prompt == null || prompt.isBlank() || prompt.length() > 1500) throw new ApiException(
                 HttpStatus.BAD_REQUEST, "INVALID_PROMPT", "Prompt must contain 1-1500 characters");
@@ -58,9 +63,20 @@ public class NaturalEditService {
         String source = "BUILT_IN_TOOLS";
         if (proposed == null) {
             // Complex/ambiguous commands use Gemini TEXT for routing, never image generation here.
+            if (!allowTextPlanning) throw new ApiException(HttpStatus.PAYMENT_REQUIRED,
+                    "GEMINI_TEXT_CONFIRMATION_REQUIRED", "Gemini Text requires consent before sending image or prompt");
             Asset current = assets.requireMine(projectId, assetId);
-            proposed = planner.plan(prompt.trim(), cloudinary.download(current), current.mimeType);
+            proposed = planner.plan(prompt.trim(), cloudinary.download(current), current.mimeType,
+                    context == null ? List.of() : context);
             source = "GEMINI_TEXT";
+        }
+        if ("GEMINI_TEXT".equals(source) && proposed != null && proposed.path("steps").isArray()
+                && proposed.path("steps").isEmpty()) {
+            ObjectNode clarification = mapper.createObjectNode();
+            clarification.putArray("steps");
+            String question = proposed.path("question").asText("Bạn muốn chỉnh phần nào của ảnh?");
+            clarification.put("question", question.isBlank() ? "Bạn muốn chỉnh phần nào của ảnh?" : question.substring(0, Math.min(500, question.length())));
+            return new PlanResponse(projectId, assetId, stateVersion, prompt.trim(), clarification, source);
         }
         List<EditPlanValidator.Step> steps = validator.validate(proposed);
         ObjectNode canonical = mapper.createObjectNode();
@@ -228,12 +244,16 @@ public class NaturalEditService {
                         ObjectNode converted=mapper.createObjectNode();
                         converted.put("faceIndex",step.arguments().path("faceIndex").asInt(0));
                         converted.put("outputMode","FINAL");
+                        if (step.arguments().has("preset")) {
+                            converted.set("effects", N5MakeupPresets.effects(mapper,step.arguments().path("preset").asText()));
+                        } else {
                         ObjectNode effect=converted.putArray("effects").addObject();
                         effect.put("effect",step.arguments().path("effect").asText());
                         effect.put("intensity",step.arguments().path("intensity").asDouble(.65));
                         effect.put("feather",step.arguments().path("feather").asDouble(.2));
                         if(step.arguments().has("color"))
                             effect.put("color",step.arguments().path("color").asText());
+                        }
                         localArguments=converted;
                     }
                     child = jobs.create(run.projectId, assetId, type, localArguments);

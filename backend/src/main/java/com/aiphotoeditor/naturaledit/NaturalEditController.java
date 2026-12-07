@@ -15,7 +15,9 @@ public class NaturalEditController {
     public NaturalEditController(NaturalEditService service) { this.service = service; }
 
     public record PlanRequest(@NotNull @Positive Long projectId, @NotNull @Positive Long inputAssetId,
-                              @NotNull @PositiveOrZero Long baseStateVersion, @NotBlank @Size(max = 1500) String prompt) {}
+                              @NotNull @PositiveOrZero Long baseStateVersion, @NotBlank @Size(max = 1500) String prompt,
+                              @Size(max = 8) java.util.List<@NotBlank @Size(max = 500) String> context,
+                              Boolean allowTextPlanning) {}
     public record ExecuteRequest(@NotNull @Positive Long projectId, @NotNull @Positive Long inputAssetId,
                                  @NotNull @PositiveOrZero Long baseStateVersion, @NotNull JsonNode plan,
                                  boolean confirmed, boolean paidOperationConfirmed,
@@ -24,7 +26,7 @@ public class NaturalEditController {
 
     @PostMapping("/plan")
     public NaturalEditService.PlanResponse plan(@Valid @RequestBody PlanRequest request) {
-        return service.plan(request.projectId(), request.inputAssetId(), request.baseStateVersion(), request.prompt());
+        return service.plan(request.projectId(), request.inputAssetId(), request.baseStateVersion(), request.prompt(), request.context(), Boolean.TRUE.equals(request.allowTextPlanning()));
     }
 
     @PostMapping("/execute")
