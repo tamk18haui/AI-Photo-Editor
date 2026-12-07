@@ -93,4 +93,30 @@ class LocalCommandPlannerTest {
         assertEquals("FACE_RESTORE",steps.get(1).tool());
         assertTrue(steps.stream().noneMatch(step->"GEMINI_IMAGE".equals(step.executor())));
     }
+    @Test void negationNeverRunsTheNegatedTool() {
+        assertNull(planner.plan("Đừng xóa nền, chỉ làm nét thôi"));
+        assertNull(planner.plan("Không xóa nền"));
+    }
+    @Test void relativeBrightnessAndPositionAreExplicit() {
+        var steps = validator.validate(planner.plan("Tăng sáng thêm 10% rồi thêm chữ \"Lumina\" ở góc dưới phải"));
+        assertEquals(1, steps.get(0).arguments().path("relative").asInt());
+        assertEquals(110, steps.get(0).arguments().path("brightness").asDouble());
+        assertEquals(.85, steps.get(1).arguments().path("y").asDouble());
+        assertEquals(.58, steps.get(1).arguments().path("x").asDouble());
+    }
+    @Test void usesNewMakeupEffectNames() {
+        String[] prompts={"Son lì", "Giảm thâm mắt", "Tạo khối", "Bắt sáng"};
+        String[] effects={"LIP_MATTE","UNDER_EYE_BRIGHTEN","CONTOUR","HIGHLIGHT"};
+        for(int i=0;i<prompts.length;i++) assertEquals(effects[i],
+            validator.validate(planner.plan(prompts[i])).get(0).arguments().path("effect").asText());
+    }
+    @Test void naturalMakeupUsesOneN4Preset() {
+        var step=validator.validate(planner.plan("Trang điểm tự nhiên cho khuôn mặt 2")).get(0);
+        assertEquals("NATURAL",step.arguments().path("preset").asText());
+        assertEquals(1,step.arguments().path("faceIndex").asInt());
+        assertEquals(4,N5MakeupPresets.effects(new ObjectMapper(),"NATURAL").size());
+    }
+    @Test void ambiguousFaceLocationMustNotDefaultToFirstFace() {
+        assertNull(planner.plan("Tô son cho người bên trái"));
+    }
 }

@@ -35,10 +35,24 @@ public class LocalCommandPlanner {
             // the caption "Xóa nền" must not invoke background removal.
             String clause = normalize(QUOTED.matcher(original).replaceAll(" "));
             if (clause.isEmpty()) continue;
+            if (Pattern.compile("\\b(dung|khong|chua|giu nguyen|do not|don.t|without)\\b").matcher(clause).find()) return null;
+            if (clause.contains(" nhung ") || clause.contains(" instead ")) return null;
             ObjectNode arguments = mapper.createObjectNode();
             String executor;
             String tool;
-            if (matches(clause, "nen trong suot", "bo mau nen", "xoa nen mau", "nen mau", "doi mau nen",
+            if (matches(clause, "trang diem", "makeup") && N5MakeupPresets.fromPrompt(clause) != null) {
+                if (matches(clause, "ben trai", "ben phai", "o giua", "tat ca", "all faces")) return null;
+                executor = "LOCAL_AI"; tool = "MAKEUP";
+                arguments.put("preset", N5MakeupPresets.fromPrompt(clause));
+                Matcher face = Pattern.compile("(?:khuon mat|face)\\s+(\\d+)").matcher(clause);
+                int faceIndex = 0;
+                if (face.find()) {
+                    try { faceIndex = Integer.parseInt(face.group(1)) - 1; }
+                    catch (NumberFormatException invalid) { return null; }
+                }
+                if (faceIndex < 0 || faceIndex > 15) return null;
+                arguments.put("faceIndex", faceIndex);
+            } else if (matches(clause, "nen trong suot", "bo mau nen", "xoa nen mau", "nen mau", "doi mau nen",
                     "doi nen thanh mau", "background color")) {
                 executor = "FRONTEND"; tool = "SET_BACKGROUND";
                 boolean transparent = matches(clause, "trong suot", "bo mau nen", "xoa nen mau");
@@ -46,11 +60,18 @@ public class LocalCommandPlanner {
                 if (!transparent) arguments.put("color", mentionedColor(clause, "#ffffff"));
             } else if (matches(clause, "xoa nen", "tach nen", "remove background")) {
                 executor = "LOCAL_AI"; tool = "REMOVE_BACKGROUND";
-            } else if (matches(clause, "to son", "son moi", "son bong", "ma hong",
+            } else if (matches(clause, "to son", "son moi", "son bong", "son li", "ma hong", "kem nen", "giam tham mat", "tao khoi", "bat sang", "sang da", "mau long may",
                     "lam min da", "lam trang rang", "nhuom toc", "doi mau toc",
                     "doi mau mat", "phan mat", "ke mat")) {
                 executor = "LOCAL_AI"; tool = "MAKEUP";
-                String effect = matches(clause, "son bong") ? "LIP_GLOSS" :
+                String effect = matches(clause, "son li") ? "LIP_MATTE" :
+                        matches(clause, "kem nen") ? "FOUNDATION" :
+                        matches(clause, "giam tham mat") ? "UNDER_EYE_BRIGHTEN" :
+                        matches(clause, "tao khoi") ? "CONTOUR" :
+                        matches(clause, "bat sang") ? "HIGHLIGHT" :
+                        matches(clause, "sang da") ? "FACE_RELIGHT" :
+                        matches(clause, "mau long may") ? "EYEBROW_COLOR" :
+                        matches(clause, "son bong") ? "LIP_GLOSS" :
                         matches(clause, "to son", "son moi") ? "LIPSTICK" :
                         matches(clause, "ma hong") ? "BLUSH" :
                         matches(clause, "lam min da") ? "SKIN_SMOOTH" :
@@ -59,8 +80,20 @@ public class LocalCommandPlanner {
                         matches(clause, "doi mau mat") ? "EYE_COLOR" :
                         matches(clause, "phan mat") ? "EYESHADOW" : "EYELINER";
                 arguments.put("effect", effect);
-                arguments.put("intensity", .65);
-                arguments.put("faceIndex", 0);
+                if (matches(clause, "ben trai", "ben phai", "o giua", "tat ca", "all faces")) return null;
+                Matcher face = Pattern.compile("(?:khuon mat|face)\\s+(\\d+)").matcher(clause);
+                int faceIndex = 0;
+                if (face.find()) {
+                    try { faceIndex = Integer.parseInt(face.group(1)) - 1; }
+                    catch (NumberFormatException invalid) { return null; }
+                }
+                if (faceIndex < 0 || faceIndex > 15) return null;
+                Matcher percentage = Pattern.compile("(\\d+(?:[.,]\\d+)?)\\s*%").matcher(clause);
+                double intensity = percentage.find() ? Double.parseDouble(percentage.group(1).replace(',', '.')) / 100.0 :
+                        matches(clause, "nhe", "tu nhien") ? .25 : matches(clause, "dam", "manh") ? .8 : .65;
+                if (!Double.isFinite(intensity) || intensity < 0 || intensity > 1) return null;
+                arguments.put("intensity", intensity);
+                arguments.put("faceIndex", faceIndex);
                 String makeupColor=mentionedColor(clause,null);
                 if(makeupColor!=null)arguments.put("color",makeupColor);
             } else if (matches(clause, "phuc hoi khuon mat", "phuc hoi mat", "face restore")) {
@@ -81,6 +114,13 @@ public class LocalCommandPlanner {
                 executor = "FRONTEND"; tool = "ADD_TEXT";
                 arguments.put("text", quoted.group(1));
                 arguments.put("color", mentionedColor(clause, "#ffffff"));
+                if (matches(clause, "goc phai", "ben phai", "goc duoi phai", "goc tren phai", "goc duoi ben phai", "goc tren ben phai")) {
+                    arguments.put("x", .58); arguments.put("width", .38);
+                } else if (matches(clause, "goc trai", "ben trai", "goc duoi trai", "goc tren trai")) {
+                    arguments.put("x", .04); arguments.put("width", .45);
+                }
+                if (matches(clause, "phia duoi", "goc duoi", "ben duoi")) arguments.put("y", .85);
+                else if (matches(clause, "phia tren", "goc tren", "ben tren")) arguments.put("y", .04);
             } else if (matches(clause, "them sticker", "chen sticker", "dan sticker", "add sticker")) {
                 executor = "FRONTEND"; tool = "ADD_STICKER";
                 Matcher quoted = QUOTED.matcher(original);
@@ -94,7 +134,7 @@ public class LocalCommandPlanner {
             } else if (matches(clause, "khung polaroid", "khung film", "khung vien",
                     "khung vang", "bo khung", "xoa khung")) {
                 executor = "FRONTEND"; tool = "SET_FRAME";
-                arguments.put("frame", matches(clause, "xoa khung") ? "none" :
+                arguments.put("frame", matches(clause, "xoa khung", "bo khung") ? "none" :
                         matches(clause, "polaroid") ? "polaroid" : matches(clause, "film") ? "film" :
                         matches(clause, "vang") ? "gold" : "simple");
             } else if (matches(clause, "den trang", "vintage", "bo loc", "filter",
@@ -136,7 +176,7 @@ public class LocalCommandPlanner {
                     "toi hon", "brightness", "tuong phan", "contrast", "bao hoa", "saturation",
                     "dam mau", "nhat mau")) {
                 executor = "FRONTEND"; tool = "ADJUST";
-                double amount = firstNumber(clause, 20);
+                double amount = firstNumber(clause, matches(clause, "mot chut", "mot ti", "nhe") ? 8 : 20);
                 if (!Double.isFinite(amount) || amount < 0 || amount > 200) return null;
                 boolean decrease = matches(clause, "giam", "toi", "nhat");
                 double value = matches(clause, "do sang", "brightness", "tuong phan", "contrast",
@@ -147,6 +187,7 @@ public class LocalCommandPlanner {
                 else if (matches(clause, "bao hoa", "saturation", "dam mau", "nhat mau"))
                     arguments.put("saturation", value);
                 else arguments.put("brightness", value);
+                if (matches(clause, "tang", "giam", "hon", "them", "nua", "dam mau", "nhat mau")) arguments.put("relative", 1);
             } else {
                 // Do not silently substitute an expensive generated image for an unknown tool.
                 return null;
@@ -176,7 +217,7 @@ public class LocalCommandPlanner {
         List<int[]> quotes = new ArrayList<>();
         Matcher quoted = QUOTED.matcher(prompt);
         while (quoted.find()) quotes.add(new int[]{quoted.start(), quoted.end()});
-        Pattern separators = Pattern.compile("(?i)\\s*(?:,(?!\\d)|;|\\b(?:rồi|sau đó|và|then|and)\\b)\\s*");
+        Pattern separators = Pattern.compile("(?iU)\\s*(?:,(?!\\d)|;|\\b(?:rồi|sau đó|và|then|and)\\b)\\s*");
         Matcher boundary = separators.matcher(prompt);
         List<String> clauses = new ArrayList<>();
         int start = 0;
@@ -206,7 +247,8 @@ public class LocalCommandPlanner {
         if (matches(clause, "mau trang", "chu trang")) return "#ffffff";
         if (matches(clause, "mau den", "chu den")) return "#000000";
         if (matches(clause, "mau do", "chu do", "son do", "toc do")) return "#ef4444";
-        if (matches(clause, "mau xanh duong", "chu xanh duong")) return "#3b82f6";
+        if (matches(clause, "xanh duong nhat", "xanh da troi nhat", "xanh nhat")) return "#bfdbfe";
+        if (matches(clause, "mau xanh duong", "chu xanh duong", "xanh da troi")) return "#3b82f6";
         if (matches(clause, "mau xanh la", "chu xanh la")) return "#22c55e";
         if (matches(clause, "mau vang", "chu vang")) return "#facc15";
         return fallback;

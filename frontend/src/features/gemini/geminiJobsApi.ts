@@ -10,7 +10,8 @@ export type Job = {
   errorCode: string|null; error: string|null;
 };
 export type Step = {order:number;executor:'FRONTEND'|'LOCAL_AI'|'GEMINI_IMAGE';tool:string;arguments:Record<string,string|number>};
-export type Plan = {steps:Step[]};
+export type Plan = {steps:Step[];question?:string};
+export type Batch = {batchId:number;projectId:number;status:JobStatus;completed:number;failed:number;total:number;jobs:Job[]};
 export type Run = {runId:number;status:JobStatus;completedSteps:number;totalSteps:number;stage:string;
   nextStep:Step|null;pendingJobId:number|null;currentAssetId:number;resultAssetId:number|null};
 
@@ -34,8 +35,12 @@ export const geminiJobsApi = {
   cancel: async(jobId:number) => (await apiClient.post(`/ai/jobs/${jobId}/cancel`)).data,
   apply: async(projectId:number,jobId:number,expectedStateVersion:number) =>
     (await apiClient.post(`/ai/gemini/jobs/${jobId}/apply`,{projectId,expectedStateVersion})).data,
-  plan: async(projectId:number,inputAssetId:number,baseStateVersion:number,prompt:string):Promise<{plan:Plan;plannerSource:string}> =>
-    (await apiClient.post('/natural-edit/plan',{projectId,inputAssetId,baseStateVersion,prompt})).data,
+  plan: async(projectId:number,inputAssetId:number,baseStateVersion:number,prompt:string,context:string[]=[],allowTextPlanning=false,signal?:AbortSignal):Promise<{plan:Plan;plannerSource:string}> =>
+    (await apiClient.post('/natural-edit/plan',{projectId,inputAssetId,baseStateVersion,prompt,context,allowTextPlanning},{timeout:65000,signal})).data,
+  batchCreate: async(projectId:number,items:{inputAssetId:number;operation:string;prompt:string}[],idempotencyKey:string):Promise<Batch> =>
+    (await apiClient.post('/ai/batches',{projectId,items,idempotencyKey,paidOperationConfirmed:true})).data,
+  batchStatus: async(batchId:number):Promise<Batch> => (await apiClient.get('/ai/batches/'+batchId)).data,
+  batchCancel: async(batchId:number):Promise<Batch> => (await apiClient.post('/ai/batches/'+batchId+'/cancel')).data,
   execute: async(projectId:number,inputAssetId:number,baseStateVersion:number,plan:Plan,
                  paidOperationConfirmed:boolean):Promise<Run> =>
     (await apiClient.post('/natural-edit/execute',{projectId,inputAssetId,baseStateVersion,plan,confirmed:true,
@@ -79,7 +84,7 @@ export async function awaitJob(jobId:number,onChange:(job:Job)=>void,signal:Abor
       }
     }catch(error){if(signal.aborted)throw error;}
   }
-  for(let attempt=0;attempt<90;attempt++){
+  for(let attempt=0;attempt<450;attempt++){
     if(signal.aborted)throw new DOMException('Cancelled','AbortError');
     const result=await geminiJobsApi.job(jobId);
     onChange(result);
