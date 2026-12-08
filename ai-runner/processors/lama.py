@@ -37,95 +37,114 @@ def _model():
         ) from exc
 
 
-def run(image: Image.Image, mask: Image.Image) -> Image.Image:
-    """Inpaint the selected mask area, returning original-size RGB PNG data."""
-    selection = np.asarray(require_source_mask(mask, image.size), dtype=np.uint8)
-    selection = (selection >= 128).astype(np.float32)
-    if not np.any(selection):
-        raise RunnerError("EMPTY_MASK", "Mask contains no selected pixels", 422)
+# LUMINA_LAMA_ADAPTIVE_ROI_V2
+import logging
+import os
+from time import perf_counter
 
-    # Optional exact-size ROI. No downsampling; copy back masked pixels only.
-    import os
-    if os.getenv("AI_V4_LAMA_ROI", "0") == "1":
-        from core.hybrid_roi import crop_box
-        box = crop_box(selection, 512, 64)
-        if box is not None and image.size != (512,512):
-            from core.hybrid_runtime import eligible
-            if eligible("lama", [[1,3,512,512],[1,1,512,512]]):
-                cropped = run(image.crop(box), mask.crop(box))
-                base = image.convert("RGB")
-                region = Image.fromarray((selection*255).astype("uint8"), "L").crop(box)
-                base.paste(cropped, (box[0], box[1]), region)
-                if image.mode == "RGBA": base.putalpha(image.getchannel("A"))
-                return base
-    with _INFERENCE_LOCK:
-        import torch
+_LOG = logging.getLogger("uvicorn.error")
+_ROI_SIDES = (512, 768, 1024)
+_ROI_MARGIN = 128
 
-        rgb = np.asarray(image.convert("RGB"), dtype=np.float32) / 255.0
-        height, width = selection.shape
-        padded_height = ((height + 7) // 8) * 8
-        padded_width = ((width + 7) // 8) * 8
 
-        rgb = np.pad(
-            rgb,
-            ((0, padded_height - height), (0, padded_width - width), (0, 0)),
-            mode="edge",
-        )
-        selection = np.pad(
-            selection,
-            ((0, padded_height - height), (0, padded_width - width)),
-            mode="constant",
-        )
+def _choose_roi(selection):
+    """Select smallest conservative square containing the entire expanded mask."""
+    h, w = selection.shape
+    rows = np.flatnonzero(np.any(selection, axis=1))
+    cols = np.flatnonzero(np.any(selection, axis=0))
+    if not rows.size or not cols.size:
+        return None
+    left, right = int(cols[0]), int(cols[-1]) + 1
+    top, bottom = int(rows[0]), int(rows[-1]) + 1
+    for side in _ROI_SIDES:
+        if side > min(h, w) or side * side >= 0.75 * h * w:
+            continue
+        # Require context wherever the source image has it. At true image edges
+        # no extra pixels can be obtained; never invent or resize pixels.
+        lo_x, hi_x = max(0, left - _ROI_MARGIN), min(w, right + _ROI_MARGIN)
+        lo_y, hi_y = max(0, top - _ROI_MARGIN), min(h, bottom + _ROI_MARGIN)
+        if hi_x - lo_x > side or hi_y - lo_y > side:
+            continue
+        x = max(0, min(w-side, (lo_x + hi_x-side)//2))
+        y = max(0, min(h-side, (lo_y + hi_y-side)//2))
+        if x <= lo_x and y <= lo_y and x+side >= hi_x and y+side >= hi_y:
+            return x, y, x+side, y+side
+    return None
 
-        image_tensor = torch.from_numpy(
-            np.ascontiguousarray(rgb.transpose(2, 0, 1)[None])
-        )
-        mask_tensor = torch.from_numpy(
-            np.ascontiguousarray(selection[None, None])
-        )
 
+def _infer(image, selection):
+    """One full-window inference, FP32, using existing validated hybrid runtime."""
+    import torch
+    from core.hybrid_runtime import LOCK, try_arrays
+    height, width = selection.shape
+    ph, pw = (-height) % 8, (-width) % 8
+    rgb = np.asarray(image.convert("RGB"), dtype=np.float32) / 255.0
+    rgb = np.pad(rgb, ((0, ph), (0, pw), (0, 0)), mode="edge")
+    selection = np.pad(selection, ((0, ph), (0, pw)), mode="constant")
+    image_tensor = torch.from_numpy(np.ascontiguousarray(rgb.transpose(2, 0, 1)[None]))
+    mask_tensor = torch.from_numpy(np.ascontiguousarray(selection[None, None]))
+    # The V4 job lock also serializes the other normal inference jobs. Always
+    # take it BEFORE our local lock. Thread count is process-global in PyTorch.
+    with LOCK, _INFERENCE_LOCK:
         try:
             with torch.inference_mode():
-                from core.hybrid_runtime import try_arrays
+                started = perf_counter()
                 result = try_arrays("lama", image_tensor.numpy(), mask_tensor.numpy())
-                output = torch.from_numpy(result[0]) if result is not None else _model()(image_tensor, mask_tensor)
+                if result is not None:
+                    output = torch.from_numpy(result[0])
+                    backend = "OpenVINO FP32"
+                else:
+                    previous = torch.get_num_threads()
+                    try:
+                        requested = int(os.getenv("AI_V4_LAMA_THREADS", "8"))
+                    except ValueError:
+                        requested = 8
+                    target = max(1, min(requested, os.cpu_count() or 1))
+                    try:
+                        if target != previous:
+                            torch.set_num_threads(target)
+                        backend = f"PyTorch CPU FP32 threads={torch.get_num_threads()}"
+                        output = _model()(image_tensor, mask_tensor)
+                    finally:
+                        if torch.get_num_threads() != previous:
+                            torch.set_num_threads(previous)
+                _LOG.info("V4 lama inference %s tensor=%sx%s elapsed=%.3fs",
+                          backend, width+pw, height+ph, perf_counter()-started)
         except RunnerError:
             raise
         except Exception as exc:
-            raise RunnerError(
-                "AI_INFERENCE_FAILED",
-                "LaMa inference failed",
-                503,
-            ) from exc
-
-    if (
-        not isinstance(output, torch.Tensor)
-        or output.ndim != 4
-        or output.shape[0] != 1
-        or output.shape[1] != 3
-        or output.shape[2] < height
-        or output.shape[3] < width
-    ):
-        raise RunnerError(
-            "MODEL_OUTPUT_INVALID",
-            "LaMa TorchScript returned an unsupported output shape",
-            503,
-        )
-
-    pixels = (
-        output[0, :, :height, :width]
-        .permute(1, 2, 0)
-        .detach()
-        .cpu()
-        .numpy()
-    )
+            raise RunnerError("AI_INFERENCE_FAILED", "LaMa inference failed", 503) from exc
+    if (not isinstance(output, torch.Tensor) or output.ndim != 4
+            or output.shape[0] != 1 or output.shape[1] != 3
+            or output.shape[2] < height or output.shape[3] < width):
+        raise RunnerError("MODEL_OUTPUT_INVALID", "LaMa returned an unsupported output shape", 503)
+    pixels = output[0, :, :height, :width].permute(1, 2, 0).detach().cpu().numpy()
     if not np.isfinite(pixels).all():
-        raise RunnerError(
-            "MODEL_OUTPUT_INVALID",
-            "LaMa output contains non-finite values",
-            503,
-        )
+        raise RunnerError("MODEL_OUTPUT_INVALID", "LaMa output contains non-finite values", 503)
+    return Image.fromarray(np.clip(pixels * 255.0, 0, 255).astype(np.uint8), "RGB")
 
-    pixels = np.clip(pixels * 255.0, 0, 255).astype(np.uint8)
-    return Image.fromarray(pixels, "RGB")
+
+def run(image: Image.Image, mask: Image.Image) -> Image.Image:
+    """Adaptive context crop, no resampling, and exact unmasked pixel retention."""
+    selection = (np.asarray(require_source_mask(mask, image.size), dtype=np.uint8) >= 128).astype(np.float32)
+    if not np.any(selection):
+        raise RunnerError("EMPTY_MASK", "Mask contains no selected pixels", 422)
+    roi_enabled = os.getenv("AI_V4_LAMA_ROI", "1") == "1"
+    box = _choose_roi(selection) if roi_enabled else None
+    if box is None:
+        box = (0, 0, image.width, image.height)
+        _LOG.info("V4 lama FULL image=%sx%s roi_enabled=%s", image.width, image.height, roi_enabled)
+    else:
+        _LOG.info("V4 lama Adaptive ROI %sx%s from %sx%s box=%s margin=%s",
+                  box[2]-box[0], box[3]-box[1], image.width, image.height, box, _ROI_MARGIN)
+    x0, y0, x1, y1 = box
+    region = np.ascontiguousarray(selection[y0:y1, x0:x1])
+    # Padding/dilation is already done once by processors.inpainting.
+    cropped = _infer(image.crop(box), region)
+    base = image.convert("RGB")
+    base.paste(cropped, (x0, y0), Image.fromarray((region * 255).astype(np.uint8), "L"))
+    if image.mode == "RGBA":
+        base.putalpha(image.getchannel("A"))
+    return base
+
 # N4_HYBRID_FULL_V3_PATCHED
