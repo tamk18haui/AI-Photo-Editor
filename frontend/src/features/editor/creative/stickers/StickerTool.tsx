@@ -1,5 +1,6 @@
 
 import { useMemo, useState } from 'react';
+import { beginCreativeDrag } from '../../../../layouts/creative-drop';
 
 export type StickerCategory =
   | 'all'
@@ -20,6 +21,7 @@ export interface StickerItem {
 
 interface StickerToolProps {
   onAddSticker?: (sticker: StickerItem) => void;
+  canDrag?: boolean;
 }
 
 const stickerGroups: {
@@ -207,7 +209,7 @@ const categoryLabels: Record<StickerCategory, string> = {
 };
 
 export default function StickerTool({
-  onAddSticker,
+  onAddSticker, canDrag = false,
 }: StickerToolProps) {
   const [category, setCategory] =
     useState<StickerCategory>('all');
@@ -239,7 +241,7 @@ export default function StickerTool({
     <div className="sticker-tool">
       <h3>Thư viện sticker</h3>
 
-      <p>{filteredStickers.length} sticker</p>
+      <p>{filteredStickers.length} sticker · Kéo vào ảnh hoặc chọn rồi bấm Thêm.</p>
 
       <label htmlFor="sticker-search">Tìm kiếm</label>
       <input
@@ -279,7 +281,10 @@ export default function StickerTool({
           <button
             key={sticker.id}
             type="button"
-            title={sticker.name}
+            draggable={canDrag}
+            onDragStart={e => { setSelectedSticker(sticker); beginCreativeDrag(e, {kind:'sticker', value:sticker.emoji}); }}
+            onDoubleClick={() => onAddSticker?.(sticker)}
+            title={`${sticker.name} · kéo vào ảnh`}
             aria-label={sticker.name}
             aria-pressed={selectedSticker?.id === sticker.id}
             onClick={() => setSelectedSticker(sticker)}
@@ -296,7 +301,7 @@ border:
     ? '2px solid #7654d5'
     : '1px solid #ddd7e9',
               borderRadius: '8px',
-              cursor: 'pointer',
+              cursor: canDrag ? 'grab' : 'pointer',
             }}
           >
             {sticker.emoji}

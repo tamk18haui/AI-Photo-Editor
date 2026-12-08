@@ -179,11 +179,11 @@ export default function SelectionOverlay({
           <path
             d={
               displayedRegion.inverted
-                ? path
-                : `M 0 0 H 100 V 100 H 0 Z ${path}`
+                ? `M 0 0 H 100 V 100 H 0 Z ${path}`
+                : path
             }
-            fill="#000000"
-            fillOpacity={0.35}
+            fill="#ef233c"
+            fillOpacity={0.43}
             fillRule="evenodd"
           />
 
@@ -191,16 +191,16 @@ export default function SelectionOverlay({
             d={path}
             fill="none"
             stroke="#ffffff"
-            strokeWidth={2}
+            strokeWidth={1.7}
             vectorEffect="non-scaling-stroke"
           />
 
           <path
             d={path}
             fill="none"
-            stroke="#7654d5"
-            strokeWidth={2}
-            strokeDasharray="5 4"
+            stroke="#d91f38"
+            strokeWidth={1.2}
+            strokeDasharray="4 3"
             vectorEffect="non-scaling-stroke"
           />
         </g>

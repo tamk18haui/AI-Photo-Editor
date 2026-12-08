@@ -1,3 +1,4 @@
+/* LUMINA_V64_CLEAN_WORKSPACE */
 /* LUMINA_UI_V6 */
 import { useEffect, useRef, useState } from 'react';
 import type { ChangeEvent, PointerEvent, WheelEvent, DragEvent } from 'react';
@@ -5,6 +6,11 @@ import { ArrowDown, ArrowUp, Eye, EyeOff, ImagePlus, Layers3, Lock, Trash2, Unlo
 import { assetApi } from '../services/assetApi';
 import { editorStateApi } from '../services/editorStateApi';
 import './layers-workspace.css';
+import { frameId, frameLabel, migrateFrame, setFrameLayer } from './frame-layer';
+import { drawFrameLayer } from './frame-layer-render';
+import FrameLayerPreview from './FrameLayerPreview';
+import { CREATIVE_MIME, readCreativeDrop, dropPosition } from './creative-drop';
+import type { CreativeDrop } from './creative-drop';
 import { shapePath } from './shape-path-v6';
 import { photoFilter, readInk, inkPath, makeInk, eraseInkSegments } from './creative-geometry';
 import type { InkPoint, InkSettings } from './creative-geometry';
@@ -258,7 +264,7 @@ export default function LayersWorkspace(props: {
   const [creativeSelected, setCreativeSelected] = useState<string | null>(null);
   const currentCreative = creative.find(c => c.id === creativeSelected) || null;
   useEffect(() => {
-    if (currentCreative) {
+    if (currentCreative && !frameId(currentCreative)) {
       onSelectCreativeLayer({
         id: currentCreative.id,
         kind: currentCreative.kind,
@@ -360,7 +366,7 @@ export default function LayersWorkspace(props: {
   const restoreSnapshot = (json: string) => {
     try {
       const data = JSON.parse(json) as { layers: ImageLayer[]; creative: CreativeLayer[]; background: typeof background; frame: string; groupFilter?: string };
-      setLayers(data.layers); setCreative(data.creative); setBackground(data.background); setFrame(data.frame); setGroupFilter(data.groupFilter ?? 'original');
+      setLayers(data.layers); setCreative(migrateFrame(data.layers, data.creative, data.frame)); setBackground(data.background); setFrame('none'); setGroupFilter(data.groupFilter ?? 'original');
       setSelected(prev => data.layers.some(l => l.id === prev) ? prev : (data.layers.find(l => l.visible && l.x === 0 && l.y === 0 && l.width === 100)?.id ?? null)); setCreativeSelected(null); setEditingInline(null);
     } catch (err) { console.error('Cannot restore layer snapshot', err); }
   };
@@ -385,7 +391,16 @@ export default function LayersWorkspace(props: {
   }, [historyCommand]);
   useEffect(() => {
     if (!frameCommand || frameCommand.seq === lastFrameSeq.current || !hydrated) return;
-    lastFrameSeq.current = frameCommand.seq; recordHistory('frame'); setFrame(frameCommand.frame); onStatus('Đã đổi khung ảnh.');
+    lastFrameSeq.current = frameCommand.seq;
+    try {
+      const next=setFrameLayer(layers,creative,frameCommand.frame);
+      if(next===creative)return;
+      recordHistory('frame-' + Date.now()); setCreative(next); setFrame('none');
+      const selectedFrame=next.find(l=>frameId(l));
+      if(selectedFrame){setSelected(null);setCreativeSelected(selectedFrame.id);setEditingInline(null);}
+      else if(frameId(currentCreative))setCreativeSelected(null);
+      onStatus(selectedFrame?'Đã thêm khung dưới dạng lớp. Kéo thả trong bảng Các lớp để đổi thứ tự.':'Đã bỏ khung ảnh.');
+    }catch(e){onStatus(e instanceof Error?e.message:'Không thể đổi khung ảnh.');}
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [frameCommand, hydrated]);
   useEffect(() => {
@@ -720,11 +735,34 @@ export default function LayersWorkspace(props: {
     const patch = Object.fromEntries(Object.entries(editCommand.patch).filter(([key]) => ['rotation', 'flipped', 'preset', 'brightness', 'contrast', 'saturation', 'lux', 'blur', 'temperature', 'highlights'].includes(key)));
     if (current && !current.locked && Object.keys(patch).some(k => current[k as keyof ImageLayer] !== patch[k])) { recordHistory('image-edits-' + Object.keys(patch).sort().join(',')); setLayers(prev => prev.map(l => l.id === selected && !l.locked ? { ...l, ...patch } : l)); }
   }, [editCommand, selected, hydrated]);
+  const addCreativeItem = (command: {seq:number; kind:'text'|'sticker'|'shape'; value:string; fontFamily?:string}, point?: {x:number;y:number}) => {
+    if (!hydrated || !ready || busy) return;
+    const item: CreativeLayer = { id: `creative-${command.seq}`, kind: command.kind, value: command.value, name: command.kind === 'text' ? 'Văn bản' : command.kind === 'shape' ? 'Hình khối' : 'Sticker', x: point?.x ?? 35, y: point?.y ?? 35, width: command.kind === 'text' ? 45 : 20, fontSize: command.kind === 'sticker' ? 64 : 42, color: '#22283b', rotation: 0, visible: true, locked: false, opacity: 100, fontFamily: command.fontFamily || 'Arial' };
+    recordHistory('create-' + item.id); const order = stackOrder(layers, creative); const ranks = new Map(order.map((e, i) => [e.layer.id, i])); item.z = order.length; setLayers(v => v.map(x => ({ ...x, z: ranks.get(x.id) ?? x.z }))); setCreative(prev => [...prev.map(x => ({ ...x, z: ranks.get(x.id) ?? x.z })), item]); setSelected(null); setCreativeSelected(item.id); setEditingInline(null); onStatus(item.kind === 'text' ? 'Đã thêm chữ. Kéo để di chuyển, nhấp đúp để sửa.' : 'Đã thêm lớp. Kéo để di chuyển.');
+  };
   useEffect(() => {
-    if (!creativeCommand || lastCreativeSeq.current === creativeCommand.seq || !hydrated) return; lastCreativeSeq.current = creativeCommand.seq;
-    const item: CreativeLayer = { id: `creative-${creativeCommand.seq}`, kind: creativeCommand.kind, value: creativeCommand.value, name: creativeCommand.kind === 'text' ? 'Văn bản' : creativeCommand.kind === 'shape' ? 'Hình khối' : 'Sticker', x: 35, y: 35, width: creativeCommand.kind === 'text' ? 45 : 20, fontSize: creativeCommand.kind === 'sticker' ? 64 : 42, color: '#22283b', rotation: 0, visible: true, locked: false, opacity: 100, fontFamily: creativeCommand.fontFamily || 'Arial' };
-    recordHistory('create-' + item.id); const order = stackOrder(layers, creative); const ranks = new Map(order.map((e, i) => [e.layer.id, i])); item.z = order.length; setLayers(v => v.map(x => ({ ...x, z: ranks.get(x.id) ?? x.z }))); setCreative(prev => [...prev.map(x => ({ ...x, z: ranks.get(x.id) ?? x.z })), item]); setSelected(null); setCreativeSelected(item.id); if (item.kind === 'text') setEditingInline(item.id);
-  }, [creativeCommand, hydrated]);
+    if (!creativeCommand || lastCreativeSeq.current === creativeCommand.seq || !hydrated || !ready || busy) return;
+    lastCreativeSeq.current = creativeCommand.seq;
+    addCreativeItem(creativeCommand);
+  }, [creativeCommand, hydrated, ready, busy]);
+  const canDropCreative = hydrated && ready && !busy && !selectionMode && !cropMode && !drawingSettings && !props.regionSelection && !props.maskOverlay && !props.makeupFaceSelection && !faceStickerDraft;
+  const onCreativeDragOver = (e: DragEvent<HTMLDivElement>) => {
+    if (!canDropCreative || !e.dataTransfer.types.includes(CREATIVE_MIME)) return;
+    e.preventDefault(); e.dataTransfer.dropEffect = 'copy';
+  };
+  const onCreativeDrop = (e: DragEvent<HTMLDivElement>) => {
+    if (!e.dataTransfer.types.includes(CREATIVE_MIME)) return;
+    e.preventDefault(); e.stopPropagation();
+    if (!canDropCreative || !stageRef.current) return;
+    const payload: CreativeDrop | null = readCreativeDrop(e.dataTransfer.getData(CREATIVE_MIME));
+    if (!payload) return;
+    const rect = stageRef.current.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) return;
+    const point = dropPosition(e.clientX, e.clientY, rect, payload.kind);
+    if (!point) return;
+    addCreativeItem({...payload, seq: Date.now() + Math.random()}, point);
+  };
+
   const updateCreative = (id: string, patch: Partial<CreativeLayer>) => { if (creative.find(l => l.id === id)?.locked && patch.locked === undefined && patch.visible === undefined) return; recordHistory('creative-' + id); setCreative(prev => prev.map(l => l.id === id ? { ...l, ...patch } : l)); };
   useEffect(() => {
     if (!creativeEditCommand || lastCreativeEditSeq.current === creativeEditCommand.seq || !hydrated) return;
@@ -773,7 +811,8 @@ export default function LayersWorkspace(props: {
     setLayers(initial); setSelected(initial.find(l => l.assetId === originalAssetId)?.id || initial.at(-1)?.id || null); prevFingerprint.current = JSON.stringify(existing);
     const composition = isObj(sourceDocument.n1Composition) ? sourceDocument.n1Composition : {};
     const savedCreative = Array.isArray(composition.creative) ? composition.creative.filter(isObj).filter(v => ['text', 'shape', 'sticker'].includes(String(v.kind))).map(v => ({ ...v, id: String(v.id), kind: String(v.kind), value: String(v.value ?? ''), name: String(v.name ?? ''), x: Number(v.x ?? 25), y: Number(v.y ?? 25), width: Number(v.width ?? 35), fontSize: Number(v.fontSize ?? 42), color: String(v.color ?? '#ffffff'), rotation: Number(v.rotation ?? 0), visible: v.visible !== false, locked: v.locked === true, opacity: Number(v.opacity ?? 100), fontFamily: String(v.fontFamily ?? 'Arial') }) as CreativeLayer) : [];
-    setCreative(savedCreative); prevCreative.current = JSON.stringify(savedCreative); setFrame(typeof composition.frame === 'string' ? composition.frame : 'none'); prevFrame.current = typeof composition.frame === 'string' ? composition.frame : 'none';
+    const legacyFrame=typeof composition.frame === 'string' ? composition.frame : 'none';
+    setCreative(migrateFrame(initial,savedCreative,legacyFrame)); prevCreative.current = JSON.stringify(savedCreative); setFrame('none'); prevFrame.current=legacyFrame;
     const restoredGroupFilter = typeof composition.groupFilter === 'string' && Object.prototype.hasOwnProperty.call(FILTER_MAP, composition.groupFilter) ? composition.groupFilter : 'original';
     setGroupFilter(restoredGroupFilter); prevGroupFilter.current = restoredGroupFilter; onSelectGroupFilter(restoredGroupFilter);
     const bg = isObj(sourceDocument.n1Composition) ? sourceDocument.n1Composition.background : null;
@@ -1045,7 +1084,7 @@ export default function LayersWorkspace(props: {
     setLayers(items => items.map(l => l.id === d.id ? { ...l, x: d.startX + (e.clientX - d.x) / rect.width * 100, y: d.startY + (e.clientY - d.y) / rect.height * 100 } : l));
   };
   const creativeDragRef = useRef<{ id: string; x: number; y: number; startX: number; startY: number; recorded?: boolean } | null>(null);
-  const dragCreativeStart = (e: PointerEvent<HTMLDivElement>, l: CreativeLayer) => { if (l.locked) { setSelected(null); setCreativeSelected(l.id); return; } e.preventDefault(); e.currentTarget.setPointerCapture(e.pointerId); creativeDragRef.current = { id: l.id, x: e.clientX, y: e.clientY, startX: l.x, startY: l.y }; setSelected(null); setCreativeSelected(l.id); };
+  const dragCreativeStart = (e: PointerEvent<HTMLDivElement>, l: CreativeLayer) => { if (e.button !== 0 || spaceHeld) return; if (l.locked) { setSelected(null); setCreativeSelected(l.id); return; } setEditingInline(null); e.preventDefault(); e.currentTarget.setPointerCapture(e.pointerId); creativeDragRef.current = { id: l.id, x: e.clientX, y: e.clientY, startX: l.x, startY: l.y }; setSelected(null); setCreativeSelected(l.id); };
   const dragCreativeMove = (e: PointerEvent<HTMLDivElement>) => { const d = creativeDragRef.current, rect = stageRef.current?.getBoundingClientRect(); if (!d || !rect || rect.width <= 0 || rect.height <= 0) return; if (!d.recorded) { if (Math.hypot(e.clientX - d.x, e.clientY - d.y) < 1) return; recordHistory('drag-creative-' + Date.now()); d.recorded = true; } setCreative(items => items.map(l => l.id === d.id ? { ...l, x: d.startX + (e.clientX - d.x) / rect.width * 100, y: d.startY + (e.clientY - d.y) / rect.height * 100 } : l)); };
   const move = (id: string, delta: number) => {
     const copy = stackOrder(layers, creative), index = copy.findIndex(e => e.layer.id === id), at = index + delta;
@@ -1202,7 +1241,7 @@ export default function LayersWorkspace(props: {
   const duplicateCreative = (id: string) => {
     const source = creative.find(l => l.id === id);
 
-    if (!source || source.locked) return;
+    if (!source || source.locked || frameId(source)) return;
 
     const order = stackOrder(layers, creative);
     const index = order.findIndex(e => e.layer.id === id);
@@ -1430,8 +1469,10 @@ export default function LayersWorkspace(props: {
         const bw = bg.naturalWidth * scale, bh = bg.naturalHeight * scale;
         ctx.drawImage(bg, (w - bw) / 2, (h - bh) / 2, bw, bh);
       }
-      for (const entry of stackOrder(renderLayers, renderCreative)) {
+      for (const entry of stackOrder(renderLayers, migrateFrame(renderLayers, renderCreative, renderFrame))) {
         if (!entry.layer.visible) continue;
+        const template=entry.kind==='creative'?frameId(entry.layer):null;
+        if(template){drawFrameLayer(ctx,template,w,h,entry.layer.opacity/100);continue;}
         if (entry.kind === 'image') {
           const l = entry.layer;
           const img = await loadImage(l.url); ctx.globalAlpha = l.opacity / 100;
@@ -1531,29 +1572,6 @@ export default function LayersWorkspace(props: {
         }
       }
       ctx.globalAlpha = 1;
-      // Template frame is drawn AFTER the image stack so export matches the preview.
-      if (renderFrame !== 'none') {
-        ctx.save(); ctx.globalAlpha = 1; ctx.filter = 'none'; ctx.strokeStyle = '#ffffff'; ctx.lineWidth = Math.max(10, w * .025);
-        if (renderFrame === 'simple') { ctx.strokeRect(ctx.lineWidth / 2, ctx.lineWidth / 2, w - ctx.lineWidth, h - ctx.lineWidth); }
-        if (renderFrame === 'polaroid') { ctx.fillStyle = '#fff'; const border = Math.round(w * .055); ctx.fillRect(0, 0, w, border); ctx.fillRect(0, 0, border, h); ctx.fillRect(w - border, 0, border, h); ctx.fillRect(0, h - Math.round(w * .16), w, Math.round(w * .16)); }
-        if (renderFrame === 'film') { ctx.fillStyle = '#151515'; const b = Math.round(w * .07); ctx.fillRect(0, 0, w, b); ctx.fillRect(0, h - b, w, b); ctx.fillStyle = '#f4f4f4'; for (let x = b / 2; x < w; x += b * 2) { ctx.fillRect(x, Math.round(b * .24), b * .65, b * .52); ctx.fillRect(x, h - Math.round(b * .76), b * .65, b * .52); } }
-        if (['minimal', 'gold', 'noir', 'editorial', 'rounded', 'double', 'vintage', 'neon', 'pastel', 'postcard'].includes(renderFrame)) {
-          const pad = Math.max(5, w * .032);
-          const line = (color: string, width: number, space: number) => { ctx.strokeStyle = color; ctx.lineWidth = width; ctx.strokeRect(space, space, w - 2 * space, h - 2 * space); };
-          if (renderFrame === 'minimal') line('#ffffff', Math.max(3, w * .008), pad);
-          if (renderFrame === 'gold') { line('#e4b75c', Math.max(6, w * .015), pad); line('#fff4c8', Math.max(2, w * .004), pad + w * .025); }
-          if (renderFrame === 'noir') { line('#15151d', Math.max(16, w * .06), pad); line('#f9f9ff', Math.max(2, w * .003), pad + w * .025); }
-          if (renderFrame === 'editorial') { line('#ffffff', Math.max(10, w * .045), pad); ctx.fillStyle = '#fff'; ctx.fillRect(0, h * .86, w, h * .14); ctx.fillStyle = '#222'; ctx.font = `bold ${Math.max(14, Math.round(w * .037))}px Georgia`; ctx.fillText('THE PHOTO EDIT', w * .07, h * .93); }
-          if (renderFrame === 'rounded') { ctx.strokeStyle = '#fff'; ctx.lineWidth = Math.max(12, w * .033); ctx.beginPath(); ctx.roundRect(pad, pad, w - pad * 2, h - pad * 2, Math.max(16, w * .07)); ctx.stroke(); }
-          if (renderFrame === 'double') { line('#fff', Math.max(4, w * .014), pad); line('#fff', Math.max(2, w * .006), pad + w * .05); }
-          if (renderFrame === 'vintage') { line('#b58b65', Math.max(13, w * .05), pad); line('#f1ddbf', Math.max(3, w * .009), pad + w * .036); }
-          if (renderFrame === 'neon') { ctx.shadowColor = '#e95cfd'; ctx.shadowBlur = w * .04; line('#dd89f9', Math.max(5, w * .012), pad); ctx.shadowBlur = 0; }
-          if (renderFrame === 'pastel') { line('#e8c8ed', Math.max(14, w * .05), pad); line('#ffffff', Math.max(3, w * .008), pad + w * .035); }
-          if (renderFrame === 'postcard') { ctx.fillStyle = '#fff7ec'; ctx.fillRect(0, h * .82, w, h * .18); ctx.fillStyle = '#a26550'; ctx.font = `${Math.max(12, Math.round(w * .035))}px Georgia`; ctx.fillText('WISH YOU WERE HERE', w * .06, h * .92); line('#fff7ec', Math.max(4, w * .012), pad); }
-        }
-
-        ctx.restore();
-      }
       // One global filter AFTER compositing: background, photos, text, stickers and frame.
       // Keep editable layer data; do not rasterize it into Project/Cloudinary.
       const groupCss = FILTER_MAP[renderGroupFilter] ?? 'none';
@@ -1675,20 +1693,20 @@ export default function LayersWorkspace(props: {
       </div>
       {!layers.length && !creative.length && <div className="v43-photo-onboard"><ImagePlus size={32} /><h2>Chọn ảnh để bắt đầu chỉnh sửa</h2><p>Ảnh đầu tiên sẽ làm lớp ảnh gốc. Khung làm việc tự theo tỷ lệ ảnh, không ép nền trắng.</p><button type="button" onClick={onRequestOriginalImage} disabled={!ready || busy}>Chọn ảnh từ máy</button></div>}
       <div className="n1-stage-viewport" style={{ width: `min(100%, ${Math.max(10, Math.round(90 * aspect))}cqh)`, transform: `translate(${pan.x}px,${pan.y}px) scale(${zoom / 100})`, visibility: !layers.length && !creative.length ? 'hidden' : undefined }}>
-        <div ref={stageRef} className="n1-layer-stage" style={{ background: background.type === 'color' ? background.color : 'transparent', aspectRatio: String(aspect), filter: FILTER_MAP[groupFilter] ?? 'none' }}>
+        <div ref={stageRef} className="n1-layer-stage" onDragOver={onCreativeDragOver} onDrop={onCreativeDrop} style={{ background: background.type === 'color' ? background.color : 'transparent', aspectRatio: String(aspect), filter: FILTER_MAP[groupFilter] ?? 'none' }}>
           {background.type === 'image' && background.url && <img className="n1-background-image" src={background.url} alt="Ảnh nền" draggable={false} />}
           {layers.filter(l => l.visible).map(l => <img key={l.id} data-n2-layer-id={l.id} draggable={false} alt={l.name} src={props.makeupPreview?.assetId === l.assetId && selected === l.id ? props.makeupPreview.url : l.url}
             className={`n1-layer-canvas-image ${selected === l.id ? 'selected' : ''}`} style={{ left: hasBasePhoto(l) ? '0%' : `${l.x}%`, top: hasBasePhoto(l) ? '0%' : `${l.y}%`, width: `${l.width}%`, height: hasBasePhoto(l) ? '100%' : undefined, objectFit: hasBasePhoto(l) ? 'cover' : undefined, opacity: l.opacity / 100, zIndex: rank(l.id), cursor: l.locked ? 'default' : 'grab', filter: imageFilter(l), transform: imageTransform(l), ...(hasBasePhoto(l) ? cropStyle(l) : {}) }}
             onPointerDown={e => onDragStart(e, l)} onPointerMove={onDragMove} onPointerUp={() => { dragRef.current = null }} onPointerCancel={() => { dragRef.current = null }} />)}
 
 
-          {creative.filter(l => l.visible).map(l => <div key={l.id} data-n2-layer-id={l.id} className={`n1-creative-object ${creativeSelected === l.id ? 'selected' : ''}`} onPointerDown={e => dragCreativeStart(e, l)} onPointerMove={dragCreativeMove} onPointerUp={() => { creativeDragRef.current = null }} onPointerCancel={() => { creativeDragRef.current = null }}
+          {creative.filter(l => l.visible && !frameId(l)).map(l => <div key={l.id} data-n2-layer-id={l.id} className={`n1-creative-object ${creativeSelected === l.id ? 'selected' : ''}`} onPointerDown={e => dragCreativeStart(e, l)} onPointerMove={dragCreativeMove} onPointerUp={() => { creativeDragRef.current = null }} onPointerCancel={() => { creativeDragRef.current = null }}
             style={{
               left: `${l.x}%`, top: `${l.y}%`, width: `${l.width}%`, color: l.color, opacity: l.opacity / 100, fontSize: `${l.fontSize / 1024 * 100}cqw`, fontFamily: l.fontFamily || 'Arial', lineHeight: 1.48, overflowWrap: 'break-word', wordBreak: 'normal', transform: `rotate(${l.rotation}deg)`, transformOrigin: '0 0', fontWeight: l.kind === 'text' && (l.bold ?? true) ? 700 : 400,
               fontStyle: l.kind === 'text' && l.italic ? 'italic' : 'normal',
               textDecoration: l.kind === 'text' && l.underline ? 'underline' : 'none',
-              textAlign: l.kind === 'text' ? (l.textAlign ?? 'left') : undefined, zIndex: rank(l.id), cursor: l.locked ? 'default' : 'move'
-            }} onDoubleClick={() => { if (!l.locked && (l.kind === 'text' || l.kind === 'sticker')) setEditingInline(l.id) }}>
+              textAlign: l.kind === 'text' ? (l.textAlign ?? 'left') : undefined, zIndex: rank(l.id), cursor: l.locked ? 'default' : 'grab'
+            }} onDoubleClick={() => { if (!l.locked && l.kind === 'text') setEditingInline(l.id) }}>
             {editingInline === l.id && (l.kind === 'text' || l.kind === 'sticker') ?
               <textarea ref={inlineRef} className="n1-inline-editor" rows={l.kind === 'text' ? 3 : 1} value={l.value}
                 onPointerDown={e => e.stopPropagation()} onChange={e => updateCreative(l.id, { value: e.target.value })}
@@ -1730,7 +1748,7 @@ export default function LayersWorkspace(props: {
               </svg>}
           </div>)}
 
-          {frame !== 'none' && <div className={`n1-template-frame n1-frame-${frame}`} aria-hidden="true" />}
+          {creative.filter(l=>l.visible && frameId(l)).map(l=><FrameLayerPreview key={l.id} id={frameId(l)!} aspect={aspect} z={rank(l.id)} opacity={l.opacity}/>)}
           {facePlacements.map(p => { const preset = readFaceSticker(p.value); return preset ? <div key={`${p.faceIndex}-${p.value}`} className="n51-preview" style={{ left: `${p.x}%`, top: `${p.y}%`, width: `${p.width}%`, opacity: p.opacity / 100, transform: `rotate(${p.rotation}deg)` }}><FaceStickerArt parts={preset.parts} /></div> : null; })}
           {drawingSettings && layers.length > 0 && !spaceHeld && <InkOverlay settings={drawingSettings} aspect={aspect} onStroke={addInk} onErase={eraseInk} />}
         </div>
@@ -1789,7 +1807,7 @@ export default function LayersWorkspace(props: {
           />
         )}
 
-        {currentCreative && currentCreative.visible && !currentCreative.locked && !spaceHeld && !drawingSettings && !props.regionSelection && !props.maskOverlay && editingInline !== currentCreative.id && (
+        {currentCreative && !frameId(currentCreative) && currentCreative.visible && !currentCreative.locked && !spaceHeld && !drawingSettings && !props.regionSelection && !props.maskOverlay && editingInline !== currentCreative.id && (
           <TransformControls
             key={currentCreative.id}
             stageRef={stageRef}
@@ -1831,7 +1849,7 @@ export default function LayersWorkspace(props: {
         onDragOver={e => overLayerDrag(e, l.id)}
         onDrop={e => dropLayer(e, l.id)}
         onDragEnd={endLayerDrag} role="button" tabIndex={0} aria-pressed={creativeSelected === l.id} onKeyDown={e => { if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); setSelected(null); setCreativeSelected(l.id) } }} onClick={() => { setSelected(null); setCreativeSelected(l.id) }}>
-        <span className="n1-creative-thumb">{l.kind === 'text' ? <Type size={18} /> : l.kind === 'shape' ? <Shapes size={18} /> : <Sticker size={18} />}</span><div className="n1-layer-info"><strong title={l.name}>{l.name}</strong><small title={readFaceSticker(l.value)?.name ?? (readInk(l.value) ? 'Nét vẽ tự do' : l.value)}>{readFaceSticker(l.value)?.name ?? (readInk(l.value) ? 'Nét vẽ tự do' : l.value)}</small></div>
+        <span className="n1-creative-thumb">{frameId(l) ? <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"/><rect x="7" y="7" width="10" height="10" rx="1"/></svg> : l.kind === 'text' ? <Type size={18} /> : l.kind === 'shape' ? <Shapes size={18} /> : <Sticker size={18} />}</span><div className="n1-layer-info"><strong title={l.name}>{l.name}</strong><small title={frameId(l) ? frameLabel(frameId(l)!) : (readFaceSticker(l.value)?.name ?? (readInk(l.value) ? 'Nét vẽ tự do' : l.value))}>{frameId(l) ? frameLabel(frameId(l)!) : (readFaceSticker(l.value)?.name ?? (readInk(l.value) ? 'Nét vẽ tự do' : l.value))}</small></div>
         <button type="button" title="Ẩn/hiện" onClick={e => { e.stopPropagation(); updateCreative(l.id, { visible: !l.visible }) }}>{l.visible ? <Eye size={15} /> : <EyeOff size={15} />}</button>
       </div>)(entry.layer) : ((l: ImageLayer) => <div key={l.id} className={`n1-layer-item
   ${selected === l.id ? 'active' : ''}
@@ -1866,12 +1884,19 @@ export default function LayersWorkspace(props: {
           />
         </label>
 
+        <label className="n64-layer-opacity">
+          <span>Độ đục <b>{currentCreative.opacity}%</b></span>
+          <input type="range" min="0" max="100" step="1" aria-label="Độ đục lớp"
+            value={currentCreative.opacity} disabled={currentCreative.locked || busy || !ready || !hydrated}
+            onChange={e => updateCreative(currentCreative.id, { opacity: Number(e.target.value) })} />
+        </label>
+
         <div className="n1-layer-actions">
           <button
             type="button"
             title="Nhân bản lớp"
             aria-label="Nhân bản lớp"
-            disabled={currentCreative.locked}
+            disabled={currentCreative.locked || !!frameId(currentCreative)}
             onClick={() => duplicateCreative(currentCreative.id)}
           >
             <Copy size={16} />
@@ -1937,7 +1962,19 @@ export default function LayersWorkspace(props: {
       </div>}
 
       {current && <div className="n1-layer-manager-actions">
-        <strong title={current.name}>Lớp: {current.name}</strong>
+        <label className="n2-layer-name">
+          Tên lớp
+          <input type="text" maxLength={90} value={current.name}
+            title={current.name} aria-label="Tên lớp ảnh" disabled={current.locked || busy || !ready || !hydrated}
+            onChange={e => update(current.id, { name: e.target.value })} />
+        </label>
+        <label className="n64-layer-opacity">
+          <span>Độ đục <b>{current.opacity}%</b></span>
+          <input type="range" min="0" max="100" step="1" aria-label="Độ đục lớp"
+            value={current.opacity} disabled={current.locked || busy || !ready || !hydrated}
+            onChange={e => update(current.id, { opacity: Number(e.target.value) })} />
+        </label>
+
 
         <div className="n1-layer-actions">
           <button

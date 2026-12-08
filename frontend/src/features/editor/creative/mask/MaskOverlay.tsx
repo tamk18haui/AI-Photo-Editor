@@ -83,7 +83,7 @@ export default function MaskOverlay({
       : mask;
 
     if (displayedMask) {
-      drawMask(canvas, displayedMask, '#ef4444');
+      drawMask(canvas, displayedMask, '#ef233c');
     } else {
       const ctx = canvas.getContext('2d');
 
@@ -219,6 +219,11 @@ export default function MaskOverlay({
     setDraft(null);
   };
 
+  // Cursor size is in screen pixels, the same unit used by startStroke.
+  // Above the OS cursor limit, use a crosshair instead of a distorted cursor.
+  const diameter = Math.max(6, Math.min(110, Math.round(settings.width)));
+  const cursorSvg = `<svg xmlns="http://www.w3.org/2000/svg" width="${diameter+4}" height="${diameter+4}" viewBox="0 0 ${diameter+4} ${diameter+4}"><circle cx="${(diameter+4)/2}" cy="${(diameter+4)/2}" r="${diameter/2}" fill="none" stroke="white" stroke-width="2.5"/><circle cx="${(diameter+4)/2}" cy="${(diameter+4)/2}" r="${diameter/2}" fill="none" stroke="${settings.tool === 'eraser' ? '#333333' : '#ef233c'}" stroke-width="1.2"/></svg>`;
+  const brushCursor = settings.width > 110 ? 'crosshair' : `url("data:image/svg+xml,${encodeURIComponent(cursorSvg)}") ${Math.round((diameter+4)/2)} ${Math.round((diameter+4)/2)}, crosshair`;
   return (
     <canvas
       ref={canvasRef}
@@ -235,7 +240,7 @@ export default function MaskOverlay({
         opacity: settings.overlayOpacity / 100,
         touchAction: 'none',
         userSelect: 'none',
-        cursor: disabled ? 'not-allowed' : 'crosshair'
+        cursor: disabled ? 'not-allowed' : brushCursor
       }}
       onPointerDown={startStroke}
       onPointerMove={moveStroke}

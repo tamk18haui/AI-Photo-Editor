@@ -1,3 +1,4 @@
+import { FaceFeatureIcon } from '../components/FaceFeatureIcon';
 import { useEffect, useRef, useState } from 'react';
 import { n4LocalAiApi, type FaceData } from '../services/n4LocalAiApi';
 import { assetApi, type AssetResponse } from '../services/assetApi';
@@ -225,7 +226,7 @@ function FaceReshapePanel({ projectId, assetId, sourceUrl, disabled, onPreview, 
 
     return (
         <div className="lv3-settings n5-tool n2-reshape-panel">
-            <h3>Chỉnh thon khuôn mặt</h3>
+            <h3 className="ux-face-title"><FaceFeatureIcon name="contour" /> Chỉnh thon khuôn mặt</h3>
             <p>Điều chỉnh độ thon trên ảnh đã chọn. Ảnh gốc vẫn được giữ.</p>
             <div className="n2-reshape-status" role="status" aria-live="polite" aria-busy={detecting || rendering || busy}>
                 {busy ? 'Đang lưu ảnh...' : detecting ? 'Đang nhận diện khuôn mặt...' : !faces.length ? 'Chưa nhận diện được khuôn mặt' : rendering ? 'Đang cập nhật ảnh xem trước...' : previewReady ? 'Ảnh xem trước đã sẵn sàng' : `Đã nhận diện ${faces.length} khuôn mặt`}

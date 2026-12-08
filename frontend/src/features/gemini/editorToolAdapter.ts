@@ -1,6 +1,7 @@
 import type { Step } from './geminiJobsApi';
 import type { ImageLayer, CreativeLayer } from '../../layouts/LayersWorkspace';
 import { FILTER_MAP } from '../../layouts/editor-presets';
+import { migrateFrame, setFrameLayer } from '../../layouts/frame-layer';
 
 /** Execute registered N5 FRONTEND commands on N1's real editable composition. */
 export type EditorComposition = {
@@ -47,6 +48,7 @@ export function applyEditableCommands(current:EditorComposition,steps:Step[],
     frame:current.frame,
     groupFilter:current.groupFilter,
   };
+  next.creative=migrateFrame(next.layers,next.creative,next.frame);next.frame='none';
   for(const step of steps){
     const args=step.arguments;
     if(['ROTATE','FLIP','ADJUST'].includes(step.tool)){
@@ -91,7 +93,7 @@ export function applyEditableCommands(current:EditorComposition,steps:Step[],
     }else if(step.tool==='SET_FRAME'){
       const frame=String(args.frame??'');
       if(!FRAMES.has(frame))throw new Error('Khung ảnh không được hỗ trợ.');
-      next.frame=frame;
+      next.creative=setFrameLayer(next.layers,next.creative,frame);next.frame='none';
     }else if(step.tool==='SET_BACKGROUND'){
       const backgroundType=String(args.backgroundType??'color');
       if(backgroundType!=='transparent'&&backgroundType!=='color')throw new Error('Nền này chưa có công cụ tự động.');
