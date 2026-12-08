@@ -42,6 +42,8 @@ import type { FaceDraft } from '../layouts/face-sticker-geometry';
 import './face-sticker.css';
 import ShapeFormattingControls from '../features/editor/creative/shapes/ShapeFormattingControls';
 import type { ShapeFormatting } from '../features/editor/creative/shapes/ShapeFormattingControls';
+import '../features/editor/creative/stickers/sticker-formatting.css';
+import '../features/editor/creative/images/image-formatting.css';
 // LUMINA_V51_FACE_STICKER
 // LUMINA_V5_CREATIVE_COMPLETION
 import TextFormattingControls from '../features/editor/creative/text/TextFormattingControls';
@@ -155,6 +157,7 @@ export default function EditorPage() {
     fontSize: number;
     width: number;
     rotation: number;
+    flipped: boolean;
     opacity: number;
     locked: boolean;
   } & TextFormatting & ShapeFormatting) | null>(null);
@@ -168,6 +171,7 @@ export default function EditorPage() {
       fontSize: number;
       width: number;
       rotation: number;
+      flipped: boolean;
       opacity: number;
     } & TextFormatting & ShapeFormatting>;
   } | null>(null);
@@ -194,6 +198,7 @@ export default function EditorPage() {
     fontSize: number;
     width: number;
     rotation: number;
+    flipped: boolean;
     opacity: number;
   } & TextFormatting & ShapeFormatting>) => {
     if (!selectedCreativeLayer || selectedCreativeLayer.locked) return;
@@ -696,13 +701,26 @@ export default function EditorPage() {
           </div>}
           {active === 'design' && selected === 'drawing' && <InkControls settings={inkSettings} onChange={setInkSettings} disabled={!projectReady || !image || assetBusy || projectBusy} />}
           {active === 'design' && selected === 'assets' && projectReady && <AssetLibrary projectId={projectId} disabled={assetBusy || projectBusy} onUpload={() => layersBridgeRef.current.pickImage()} onAdd={asset => layersBridgeRef.current.addExistingImage?.(asset)} />}
-          {active === 'design' && selected === 'add-image' && <div className="lv3-settings"><div className="lv3-heading"><ImagePlus size={17} /> Chèn ảnh</div><button type="button" className="v42-add-text" onClick={() => layersBridgeRef.current.pickImage()}>+ Chọn ảnh từ máy</button><p className="v44-hint">Ảnh mới là một lớp riêng. Kéo để di chuyển hoặc kéo nút vuông để thay đổi kích thước.</p>            {selectedImageLayer && <div className="v44-image-inspector">
-            <h3>Ảnh đang chọn</h3>
-            <label>Tên lớp <input type="text" maxLength={90} disabled={selectedImageLayer.locked} value={selectedImageLayer.name} onChange={ev => editImageLayer({ name: ev.target.value })} /></label>
-            <label>Độ đục <b>{selectedImageLayer.opacity}%</b><input type="range" min="0" max="100" disabled={selectedImageLayer.locked} value={selectedImageLayer.opacity} onChange={ev => editImageLayer({ opacity: Number(ev.target.value) })} /></label>
-            {!selectedImageLayer.isBase ? <label>Kích thước lớp phụ <b>{Math.round(selectedImageLayer.width)}%</b><input type="range" min="5" max="150" disabled={selectedImageLayer.locked} value={selectedImageLayer.width} onChange={ev => editImageLayer({ width: Number(ev.target.value) })} /></label> :
-              <p className="v44-empty-hint">Ảnh chính luôn phủ đúng khung cắt; không thay đổi kích thước canvas riêng.</p>}
-          </div>}</div>}
+          {active === 'design' && selected === 'add-image' && (
+            <div className="lv3-settings">
+              <div className="lv3-heading">
+                <ImagePlus size={17} /> Chèn ảnh
+              </div>
+
+              <button
+                type="button"
+                className="v42-add-text"
+                onClick={() => layersBridgeRef.current.pickImage()}
+              >
+                + Chọn ảnh từ máy
+              </button>
+
+              <p className="v44-hint">
+                Kéo ảnh để di chuyển, kéo bốn góc để thay đổi kích thước
+                hoặc sử dụng nút xoay phía trên đối tượng.
+              </p>
+            </div>
+          )}
           {active === 'background' && !N4_TOOLS[selected] && <div className="lv3-settings v44-background-tools v46-background-panel">
             <div className="lv3-heading"><ImageIcon size={17} /> Thay nền ảnh</div>
             <p className="v44-hint">Chọn ảnh nền từ máy. Ảnh nền sẽ nằm <b>phía sau chủ thể</b>, được lưu cùng Project và tham gia bộ lọc khi xuất ảnh.</p>
@@ -818,32 +836,17 @@ export default function EditorPage() {
             </div>
           )}
 
-          {active === 'design' && selectedCreativeLayer && (
-            selectedCreativeLayer.kind === 'sticker' ||
+          {active === 'design' &&
+            selectedCreativeLayer?.kind === 'shape' &&
             (
-              selectedCreativeLayer.kind === 'shape' &&
-              (
-                readInk(selectedCreativeLayer.value) ||
-                readFaceSticker(selectedCreativeLayer.value)
-              )
-            )
-          ) && (
+              readInk(selectedCreativeLayer.value) ||
+              readFaceSticker(selectedCreativeLayer.value)
+            ) && (
               <div className="lv3-settings v44-text-properties v44-other-tools">
                 <div className="lv3-heading">
-                  Chỉnh {selectedCreativeLayer.kind === 'shape' ? 'hình khối' : 'sticker'} đã chọn
+                  Chỉnh đối tượng đã chọn
                 </div>
 
-                {selectedCreativeLayer.kind === 'sticker' && (
-                  <label>
-                    Nội dung
-                    <textarea
-                      rows={2}
-                      value={selectedCreativeLayer.value}
-                      disabled={selectedCreativeLayer.locked}
-                      onChange={ev => editCreative({ value: ev.target.value })}
-                    />
-                  </label>
-                )}
 
                 {selectedCreativeLayer.kind === 'shape' && (
                   <label>
@@ -979,7 +982,7 @@ export default function EditorPage() {
                   disabled={selectedCreativeLayer.locked}
                   onChange={ev => editCreative({ opacity: Number(ev.target.value) })}
                 />
-                           </label>
+              </label>
             </div>
           )}
           {active === 'design' &&
@@ -1030,6 +1033,135 @@ export default function EditorPage() {
                 </label>
               </div>
             )}
+          {active === 'design' && selectedCreativeLayer?.kind === 'sticker' && (
+            <div className="v44-text-properties n2-context-toolbar n2-sticker-toolbar">
+              <label>
+                Sticker
+                <input
+                  type="text"
+                  value={selectedCreativeLayer.value}
+                  disabled={selectedCreativeLayer.locked}
+                  onChange={ev => editCreative({ value: ev.target.value })}
+                />
+              </label>
+
+              <label>
+                Kích thước <b>{Math.round(selectedCreativeLayer.width)}%</b>
+                <input
+                  type="range"
+                  min="5"
+                  max="120"
+                  value={selectedCreativeLayer.width}
+                  disabled={selectedCreativeLayer.locked}
+                  onChange={ev => editCreative({ width: Number(ev.target.value) })}
+                />
+              </label>
+
+              <label>
+                Góc xoay <b>{selectedCreativeLayer.rotation}°</b>
+                <input
+                  type="range"
+                  min="-180"
+                  max="180"
+                  value={selectedCreativeLayer.rotation}
+                  disabled={selectedCreativeLayer.locked}
+                  onChange={ev => editCreative({ rotation: Number(ev.target.value) })}
+                />
+              </label>
+              <button
+                type="button"
+                aria-pressed={selectedCreativeLayer.flipped}
+                disabled={selectedCreativeLayer.locked}
+                onClick={() =>
+                  editCreative({
+                    flipped: !selectedCreativeLayer.flipped
+                  })
+                }
+              >
+                Lật ngang
+              </button>
+              <label>
+                Độ mờ <b>{selectedCreativeLayer.opacity}%</b>
+                <input
+                  type="range"
+                  min="0"
+                  max="100"
+                  value={selectedCreativeLayer.opacity}
+                  disabled={selectedCreativeLayer.locked}
+                  onChange={ev => editCreative({ opacity: Number(ev.target.value) })}
+                />
+              </label>
+            </div>
+          )}
+          {active === 'design' && selected === 'add-image' && selectedImageLayer && (
+            <div className="v44-text-properties n2-context-toolbar n2-image-toolbar">
+              <label>
+                Tên lớp
+                <input
+                  type="text"
+                  maxLength={90}
+                  value={selectedImageLayer.name}
+                  disabled={selectedImageLayer.locked}
+                  onChange={e => editImageLayer({ name: e.target.value })}
+                />
+              </label>
+
+              {!selectedImageLayer.isBase && (
+                <label>
+                  Kích thước <b>{Math.round(selectedImageLayer.width)}%</b>
+                  <input
+                    type="range"
+                    min="5"
+                    max="200"
+                    value={selectedImageLayer.width}
+                    disabled={selectedImageLayer.locked}
+                    onChange={e => editImageLayer({
+                      width: Number(e.target.value)
+                    })}
+                  />
+                </label>
+              )}
+
+              <label>
+                Góc xoay <b>{edits.rotation}°</b>
+                <input
+                  type="range"
+                  min="-180"
+                  max="180"
+                  value={edits.rotation}
+                  disabled={selectedImageLayer.locked}
+                  onChange={e => mutate({
+                    rotation: Number(e.target.value)
+                  })}
+                />
+              </label>
+
+              <button
+                type="button"
+                aria-pressed={edits.flipped}
+                disabled={selectedImageLayer.locked}
+                onClick={() => mutate({
+                  flipped: !edits.flipped
+                })}
+              >
+                Lật ngang
+              </button>
+
+              <label>
+                Độ mờ <b>{selectedImageLayer.opacity}%</b>
+                <input
+                  type="range"
+                  min="0"
+                  max="100"
+                  value={selectedImageLayer.opacity}
+                  disabled={selectedImageLayer.locked}
+                  onChange={e => editImageLayer({
+                    opacity: Number(e.target.value)
+                  })}
+                />
+              </label>
+            </div>
+          )}
           <div className="lv3-canvas-space n1-with-layers">
             {projectReady && <LayersWorkspace projectId={projectId} ready={projectReady} originalAssetId={activeAssetId} originalUrl={image}
               originalName={fileName} makeupPreview={(selected === 'n4-makeup' || selected === 'face-slim') && makeupPreview?.assetId === activeAssetId ? makeupPreview : null} canvasWidth={canvasSize.width} canvasHeight={canvasSize.height}
