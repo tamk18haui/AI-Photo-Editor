@@ -1,3 +1,4 @@
+/* LUMINA_V64_CLEAN_WORKSPACE */
 /* LUMINA_UI_V6 */
 import { useEffect, useRef, useState } from 'react';
 import type { ChangeEvent, CSSProperties } from 'react';
@@ -10,18 +11,19 @@ import { authSession } from '../services/authSession';
 import { useDialogKeyboard } from '../components/useDialogKeyboard';
 import {
   ArrowLeft, ChevronLeft, ChevronRight,
-  CircleHelp, Cloud, Crop, Download,
+  Cloud, Crop, Download,
   FlipHorizontal, FolderOpen, Image as ImageIcon,
   ImagePlus, Layers3, LayoutTemplate, Move, Palette,
   Redo2, RotateCw, SlidersHorizontal, History, BookmarkPlus,
   Sparkles, Sticker, Type, Undo2, WandSparkles, ZoomIn, ZoomOut,
+  Eraser, ScanLine, Maximize2, Smile,
 } from 'lucide-react';
 import { readInk } from '../layouts/creative-geometry';
 import { readFaceSticker } from '../layouts/face-sticker-geometry';
 import GeminiChat from '../features/gemini/GeminiFullChat';
 import type { Step } from '../features/gemini/geminiJobsApi';
 import LocalAiPanel from '../features/localai/LocalAiPanel';
-import N4CreativePanel from '../features/localai/N4CreativePanel';
+import RemovalMaskPanel from '../features/localai/RemovalMaskPanel';
 import MakeupLivePanel from '../features/localai/MakeupLivePanel';
 import LayersWorkspace, { readComposition, TEXT_FONT_STYLES } from '../layouts/LayersWorkspace';
 import type { N5LayerBridge } from '../layouts/LayersWorkspace';
@@ -59,6 +61,9 @@ import FaceReshape from '../layouts/FaceReshape';
 import FaceStickerPanel from '../layouts/FaceStickerPanel';
 import type { FaceDraft } from '../layouts/face-sticker-geometry';
 import './face-sticker.css';
+import './editor-ux-final.css';
+import { beginCreativeDrag } from '../layouts/creative-drop';
+import { FaceFeatureIcon } from '../components/FaceFeatureIcon';
 import ShapeFormattingControls from '../features/editor/creative/shapes/ShapeFormattingControls';
 import type { ShapeFormatting } from '../features/editor/creative/shapes/ShapeFormattingControls';
 import '../features/editor/creative/stickers/sticker-formatting.css';
@@ -71,7 +76,7 @@ import TextFormattingControls from '../features/editor/creative/text/TextFormatt
 import type { TextFormatting } from '../features/editor/creative/text/TextFormattingControls';
 import ShapeTool, { type ShapeType } from '../features/editor/creative/shapes/ShapeTool';
 import StickerTool, { type StickerItem } from '../features/editor/creative/stickers/StickerTool';
-type Category = 'template' | 'edit' | 'design' | 'filters' | 'adjust' | 'background' | 'ai' | 'face';
+type Category = 'template' | 'edit' | 'design' | 'filters' | 'adjust' | 'background' | 'ai' | 'face' | 'auto-adjust' | 'upscale' | 'denoise' | 'remove-object';
 type ToolItem = { id: string; label: string; status?: 'soon'; icon?: typeof Sparkles };
 type CategoryItem = { id: Category; label: string; icon: typeof Sparkles; children: ToolItem[] };
 
@@ -99,22 +104,22 @@ const categories: CategoryItem[] = [
       { id: 'n2-mask', label: 'Mặt nạ', icon: MaskIcon }, { id: 'assets', label: 'Thư viện ảnh', icon: ImageIcon }]
   },
   { id: 'template', label: 'Khung ảnh', icon: LayoutTemplate, children: [{ id: 'frame-none', label: 'Không khung' }] },
-  { id: 'face', label: 'Chỉnh khuôn mặt', icon: Palette, children: [{ id: 'n4-makeup', label: 'Trang điểm & làm đẹp', icon: Palette }, { id: 'face-slim', label: 'Chỉnh thon mặt', icon: Sparkles }, { id: 'face-sticker', label: 'Hiệu ứng khuôn mặt', icon: Sparkles }, { id: 'n4-faceRestore', label: 'Phục hồi mặt', icon: WandSparkles }] },
-  {
-    id: 'ai', label: 'Trợ lý AI', icon: WandSparkles, children: [
-      { id: 'prompt', label: 'Chỉnh bằng câu lệnh', icon: WandSparkles },
-      { id: 'n4-enhance', label: 'Tăng chất lượng', icon: Sparkles },
-      { id: 'n4-upscale2', label: 'Tăng độ phân giải 2×', icon: Sparkles },
-      { id: 'n4-denoise', label: 'Khử nhiễu', icon: WandSparkles },
-      { id: 'n4-removeObject', label: 'Xóa vật thể', icon: WandSparkles }]
-  },
+  { id: 'face', label: 'Chỉnh khuôn mặt', icon: Smile, children: [
+    { id: 'n4-makeup', label: 'Trang điểm & làm đẹp', icon: Palette },
+    { id: 'face-slim', label: 'Chỉnh thon mặt', icon: Smile },
+    { id: 'face-sticker', label: 'Hiệu ứng khuôn mặt', icon: Sticker }] },
+  { id: 'auto-adjust', label: 'Căn chỉnh tự động', icon: SlidersHorizontal, children: [{ id: 'n4-enhance', label: 'Căn chỉnh tự động', icon: SlidersHorizontal }] },
+  { id: 'upscale', label: 'Làm nét ảnh AI', icon: Maximize2, children: [{ id: 'n4-upscale2', label: 'Làm nét ảnh AI', icon: Maximize2 }] },
+  { id: 'denoise', label: 'Khử nhiễu', icon: ScanLine, children: [{ id: 'n4-denoise', label: 'Khử nhiễu', icon: ScanLine }] },
+  { id: 'remove-object', label: 'Xóa vật thể', icon: Eraser, children: [{ id: 'n4-removeObject', label: 'Xóa vật thể', icon: Eraser }] },
+  { id: 'ai', label: 'Trợ lý AI', icon: WandSparkles, children: [{ id: 'prompt', label: 'Chỉnh bằng câu lệnh', icon: WandSparkles }] },
 ];
 
 // Only verified N4 endpoints are directly selectable here. Mask-dependent operations remain pending N2 canvas integration.
 const N4_TOOLS: Record<string, LocalAiOperation> = {
   'n4-upscale2': 'upscale2',
   'n4-denoise': 'denoise', 'n4-enhance': 'enhance',
-  'n4-faceRestore': 'faceRestore', 'n4-removeBg': 'removeBg',
+  'n4-removeBg': 'removeBg',
 };
 
 const presets = FILTER_PRESETS;
@@ -148,8 +153,20 @@ export default function EditorPage() {
     try { return JSON.parse(sessionStorage.getItem(uiKey) || '{}') || {}; } catch { return {}; }
   };
   const [sidebarOpen, setSidebarOpen] = useState(() => readUi().sidebarOpen ?? window.innerWidth > 1450);
-  const [active, setActive] = useState<Category>(() => categories.some(c => c.id === readUi().active) ? readUi().active! : 'edit');
-  const [selected, setSelected] = useState(() => { const saved = readUi().selected; return saved === 'n4-upscale4' ? 'n4-upscale2' : typeof saved === 'string' && saved ? saved : (categories.find(c => c.id === active)?.children[0]?.id || 'crop'); });
+  const [active, setActive] = useState<Category>(() => {
+    const saved = readUi();
+    const migrated: Record<string, Category> = { 'n4-enhance': 'auto-adjust', 'n4-upscale2': 'upscale', 'n4-upscale4': 'upscale', 'n4-denoise': 'denoise', 'n4-removeObject': 'remove-object', 'n4-faceRestore': 'face' };
+    if (saved.selected && migrated[saved.selected]) return migrated[saved.selected];
+    return categories.some(c => c.id === saved.active) ? saved.active! : 'edit';
+  });
+  const [selected, setSelected] = useState(() => {
+    const saved = readUi().selected;
+    if (saved === 'n4-upscale4') return 'n4-upscale2';
+    if (saved === 'n4-faceRestore') return 'n4-makeup';
+    const group = categories.find(c => c.id === active);
+    if (typeof saved === 'string' && (group?.children.some(t => t.id === saved) || (active === 'template' && saved.startsWith('frame-')) || (active === 'adjust' && saved === 'auto') || (active === 'filters' && presets.some(p => p.id === saved)))) return saved;
+    return group?.children[0]?.id || 'crop';
+  });
   const [makeupPreview, setMakeupPreview] = useState<{ assetId: number; url: string } | null>(null);
   const [makeupFaces, setMakeupFaces] = useState<FaceData[]>([]);
   const [makeupFaceIndex, setMakeupFaceIndex] = useState<number | null>(null);
@@ -1040,7 +1057,7 @@ export default function EditorPage() {
     </label>
   );
   const viewStyle: CSSProperties = { filter: adjustedFilter(), transform: `rotate(${edits.rotation}deg) scaleX(${edits.flipped ? -1 : 1}) scale(${edits.zoom / 100})` };
-  return <div className="lv3-root">
+  return <div className="lv3-root lv3-ux-final">
     <input ref={inputRef} hidden type="file" accept="image/jpeg,image/png,image/webp" onChange={loadFile} />
     <aside className={`lv3-rail ${sidebarOpen ? '' : 'lv3-rail-small'}`} aria-label="Các nhóm công cụ">
       <button className="lv3-rail-brand" title="Lumina Studio" onClick={() => navigate('/')}><Sparkles size={26} />{sidebarOpen && <strong>LUMINA <small>STUDIO</small></strong>}</button>
@@ -1066,16 +1083,8 @@ export default function EditorPage() {
       <div className="lv3-body">
         <section className={`lv3-toolbox ${toolboxCollapsed ? 'lv3-toolbox-collapsed' : ''}`} aria-label={`Công cụ ${currentCategory.label}`}>
           <div className="lv3-toolbox-title"><div><small>CÔNG CỤ</small><h2>{currentCategory.label}</h2></div><button className="lv3-icon-btn" title={toolboxCollapsed ? "Mở bảng công cụ" : "Thu gọn bảng công cụ"} aria-label={toolboxCollapsed ? "Mở bảng công cụ" : "Đóng bảng công cụ"} onClick={() => setToolboxCollapsed(v => !v)}>{toolboxCollapsed ? <ChevronRight size={18} /> : <ChevronLeft size={18} />}</button></div>
-          <div className="lv3-tool-grid" style={{ display: active === 'filters' || active === 'adjust' || active === 'template' ? 'none' : undefined }}>{currentCategory.children.map(t => { const Icon = t.icon || WandSparkles; return <button key={t.id} className={`lv3-tool-item ${selected === t.id ? 'selected' : ''}`} onClick={() => handleTool(t.id)} title={t.label}><span className="lv3-tool-symbol"><Icon size={21} /></span><span>{t.label}</span>{t.status === 'soon' && <small>SAU</small>}</button> })}</div>
-          {active === 'edit' && <div className="lv3-settings"><div className="lv3-heading"><Crop size={17} /> Cắt / Tỷ lệ khung hình</div>{selected === 'crop' ? <><div ref={setCropControlsHost} /><small>Thay đổi trực tiếp khung trên ảnh. Áp dụng hoặc Hủy ở phía trên canvas.</small></> : <div className="lc-open-hint">Chọn Cắt ảnh để chỉnh vùng cắt trực tiếp trên canvas.<br /><button type="button" onClick={() => setSelected('crop')} disabled={!image || !projectReady || assetBusy || projectBusy}>Cắt ảnh</button></div>}
-            {selectedImageLayer && <div className="v44-image-inspector">
-              <h3>Ảnh đang chọn</h3>
-              <label>Tên lớp <input type="text" maxLength={90} disabled={selectedImageLayer.locked} value={selectedImageLayer.name} onChange={ev => editImageLayer({ name: ev.target.value })} /></label>
-              <label>Độ đục <b>{selectedImageLayer.opacity}%</b><input type="range" min="0" max="100" disabled={selectedImageLayer.locked} value={selectedImageLayer.opacity} onChange={ev => editImageLayer({ opacity: Number(ev.target.value) })} /></label>
-              {!selectedImageLayer.isBase ? <label>Kích thước lớp phụ <b>{Math.round(selectedImageLayer.width)}%</b><input type="range" min="5" max="150" disabled={selectedImageLayer.locked} value={selectedImageLayer.width} onChange={ev => editImageLayer({ width: Number(ev.target.value) })} /></label> :
-                <p className="v44-empty-hint">Ảnh chính luôn phủ đúng khung cắt; không thay đổi kích thước canvas riêng.</p>}
-            </div>}
-          </div>}
+          <div className={`lv3-tool-grid${active === 'face' ? ' ux-face-tools-column' : ''}`} style={{ display: active === 'filters' || active === 'adjust' || active === 'template' || currentCategory.children.length === 1 ? 'none' : undefined }}>{currentCategory.children.map(t => { const Icon = t.icon || WandSparkles; return <button key={t.id} className={`lv3-tool-item ${selected === t.id ? 'selected' : ''}`} onClick={() => handleTool(t.id)} aria-pressed={selected === t.id} title={t.label}><span className="lv3-tool-symbol">{active === 'face' ? <FaceFeatureIcon name={t.id === 'n4-makeup' ? 'makeup' : t.id === 'face-slim' ? 'contour' : 'sticker'} /> : <Icon size={21} />}</span><span>{t.label}</span>{t.status === 'soon' && <small>SAU</small>}</button> })}</div>
+          {active === 'edit' && selected === 'crop' && <div className="lv3-settings n64-crop-controls"><div ref={setCropControlsHost} /></div>}
           {active === 'design' && selected === 'drawing' && (
             <DrawingTool
               settings={inkSettings}
@@ -1244,38 +1253,39 @@ export default function EditorPage() {
             </div>
             {backgroundSelection.type === 'color' && <label className="v44-input-label">Màu nền <input type="color" value={backgroundSelection.color} onChange={ev => setBackgroundCommand({ seq: Date.now() + Math.random(), type: 'color', color: ev.target.value })} /></label>}
           </div>}
-          {active === 'adjust' && <div className="lv3-settings"><div className="lv3-heading"><SlidersHorizontal size={17} /> Điều chỉnh ảnh đang chọn</div><p className="n5-adjust-hint">{selectedImageLayer ? (selectedImageLayer.locked ? 'Lớp ảnh đang khóa. Mở khóa để chỉnh.' : `Đang chỉnh: ${selectedImageLayer.name}`) : 'Chọn một lớp ảnh ở canvas hoặc bảng Các lớp.'}</p><button className="n1-reset-adjust" type="button" disabled={projectReady && (!selectedImageLayer || selectedImageLayer.locked)} onClick={() => mutate({ brightness: 100, contrast: 100, saturation: 100, lux: 100, blur: 0, temperature: 0, highlights: 100 })}>Đặt lại thông số</button>{slider('Độ sáng', 'brightness', 0, 200)}{slider('Tương phản', 'contrast', 0, 200)}{slider('Bão hòa', 'saturation', 0, 200)}{slider('Lux', 'lux', 0, 200)}{slider('Nhiệt độ màu', 'temperature', -100, 100, '°')}{slider('Độ chói', 'highlights', 0, 200)}{slider('Làm mờ', 'blur', 0, 20, 'px')}<div className="n1-adjust-actions"><button disabled={projectReady && (!selectedImageLayer || selectedImageLayer.locked)} onClick={() => handleTool('auto')}>Cân bằng màu tự động</button></div></div>}
+          {active === 'adjust' && <div className="lv3-settings"><div className="lv3-heading"><SlidersHorizontal size={17} /> Điều chỉnh ảnh đang chọn</div><p className="n5-adjust-hint">{selectedImageLayer ? (selectedImageLayer.locked ? 'Lớp ảnh đang khóa. Mở khóa để chỉnh.' : `Đang chỉnh: ${selectedImageLayer.name}`) : 'Chọn một lớp ảnh ở canvas hoặc bảng Các lớp.'}</p><button className="n1-reset-adjust" type="button" disabled={projectReady && (!selectedImageLayer || selectedImageLayer.locked)} onClick={() => mutate({ brightness: 100, contrast: 100, saturation: 100, lux: 100, blur: 0, temperature: 0, highlights: 100 })}>Đặt lại thông số</button>{slider('Độ sáng', 'brightness', 0, 200)}{slider('Tương phản', 'contrast', 0, 200)}{slider('Bão hòa', 'saturation', 0, 200)}{slider('Lux', 'lux', 0, 200)}{slider('Nhiệt độ màu', 'temperature', -100, 100, '°')}{slider('Độ chói', 'highlights', 0, 200)}{slider('Làm mờ', 'blur', 0, 20, 'px')}<div className="n1-adjust-actions"><button disabled={projectReady && (!selectedImageLayer || selectedImageLayer.locked)} onClick={() => handleTool('auto')}>Cân bằng màu nhanh</button></div></div>}
           {active === 'template' && <div className="n1-template-grid">{FRAME_PRESETS.map(({ id, name }) => <button key={id} onClick={() => handleTool('frame-' + id)}><span className={'n1-template-preview n1-frame-' + id}><span /></span><strong>{name}</strong></button>)}</div>}
           {active === 'filters' && <div className="v43-filter-sections"><p className="v45-mode-hint"><b>Bộ lọc toàn bố cục</b>: ảnh chính, ảnh chèn, nền, chữ, sticker và khung được xem như một hình duy nhất khi lọc/xuất. Layer vẫn chỉnh được ở bên phải.</p>{[...new Set(presets.map(p => p.group))].map(group => <section key={group}><h3>{group}</h3><div className="lv3-filters-grid">{presets.filter(p => p.group === group).map(p => <button key={p.id} onClick={() => handleTool(p.id)} className={edits.preset === p.id ? 'chosen' : ''}><span className="lv3-filter-thumb">{image ? <img src={image} alt="" style={{ filter: p.filter }} /> : <Palette size={30} />}</span><span>{p.name}</span></button>)}</div></section>)}</div>}
-          {selected === 'n4-removeObject' && <N4CreativePanel inlineHost={selectionHost} inlineMode key={`${projectId}-${selected}-${activeAssetId}`} mode='remove' projectId={projectId} assetId={activeAssetId} sourceUrl={image} disabled={!projectReady || assetBusy || projectBusy || !autosaveReady || !!(image?.startsWith('blob:'))} onApply={applyLocalAi} />}
+          {selected === 'n4-removeObject' && <RemovalMaskPanel inlineHost={selectionHost} key={`${projectId}-${selected}-${activeAssetId}-${selectedImageLayer?.id ?? ''}`} projectId={projectId} assetId={activeAssetId} sourceUrl={image} disabled={!projectReady || assetBusy || projectBusy || !autosaveReady || !selectedImageLayer || selectedImageLayer.locked || !!(image?.startsWith('blob:'))} onApply={applyLocalAi} />}
           {selected === 'face-sticker' && (projectReady && activeAssetId && image && selectedImageLayer && !image.startsWith('blob:') ? <FaceStickerPanel key={`${projectId}-${activeAssetId}-${selectedImageLayer.id}`} projectId={projectId} assetId={activeAssetId} layerId={selectedImageLayer.id} disabled={assetBusy || projectBusy || !autosaveReady || selectedImageLayer.locked} onDraft={setFaceStickerDraft} onApply={d => layersBridgeRef.current.addFaceStickers?.(d) ?? false} /> : <p className="n5-adjust-hint">Chọn một lớp ảnh chân dung đã lưu để bắt đầu.</p>)}
 
           {selected === 'face-slim' && (activeAssetId && image && !image.startsWith('blob:') ? <FaceReshape key={`${projectId}-${activeAssetId}-${selectedImageLayer?.id ?? ''}`} projectId={projectId} assetId={activeAssetId} sourceUrl={image} disabled={!projectReady || assetBusy || projectBusy || !autosaveReady || !selectedImageLayer || selectedImageLayer.locked} onPreview={setMakeupPreview} onApply={(a, id) => { const ok = layersBridgeRef.current.replaceExistingImage?.(a, id, selectedImageLayer?.id ?? ''); if (!ok) throw Error('Ảnh nguồn không còn được chọn hoặc đã khóa.'); setStatus('Đã áp dụng chỉnh thon mặt.'); }} /> : <p className="n5-adjust-hint">Chọn ảnh chân dung trước.</p>)}
 
           {selected === 'n4-makeup' && (activeAssetId && image && !image.startsWith('blob:') ? <MakeupLivePanel key={`${projectId}-${activeAssetId}-${selectedImageLayer?.id ?? ''}`} projectId={projectId} assetId={activeAssetId} sourceUrl={image} disabled={!projectReady || assetBusy || projectBusy || !autosaveReady || !selectedImageLayer || selectedImageLayer.locked} onPreview={setMakeupPreview} onApply={applyLocalAi} onFacesDetected={setMakeupFaces} onFaceSelected={setMakeupFaceIndex} faceSelectionRequest={makeupFaceRequest} onFaceSelectionBlocked={setMakeupFaceBlocked} /> : <p className="n4c-entry">Hãy chọn ảnh đã lưu trong dự án.</p>)}
-          {N4_TOOLS[selected] && <LocalAiPanel key={`${projectId}-${selected}-${activeAssetId}`} operation={N4_TOOLS[selected]} projectId={projectId} assetId={activeAssetId} sourceUrl={image} disabled={!projectReady || assetBusy || projectBusy || !autosaveReady || !!(image?.startsWith('blob:'))} onApply={applyLocalAi} />}
+          {N4_TOOLS[selected] && <LocalAiPanel key={`${projectId}-${selected}-${activeAssetId}-${selectedImageLayer?.id ?? ''}`} operation={N4_TOOLS[selected]} projectId={projectId} assetId={activeAssetId} sourceUrl={image} disabled={!projectReady || assetBusy || projectBusy || !autosaveReady || !selectedImageLayer || selectedImageLayer.locked || !!(image?.startsWith('blob:'))} onApply={applyLocalAi} />}
           {active === 'ai' && selected === 'prompt' && <div className="lv3-ai-box"><strong><Sparkles size={17} /> Lệnh chỉnh ảnh thông minh</strong>
-            <p> Mô tả những thay đổi bạn muốn thực hiện.
-              AI sẽ hỗ trợ chỉnh sửa ảnh theo yêu cầu.</p>
+            <p>Mô tả nội dung bạn muốn chỉnh sửa bằng tiếng Việt. AI sẽ lập các bước để bạn xem trước và xác nhận.</p><div className="ux-prompt-examples"><span>Ví dụ: Làm nét ảnh 2×</span><span>Thêm chữ ở góc dưới</span><span>Tăng sáng nhẹ và đổi nền</span></div>
             <button type="button" disabled={!projectReady || assetBusy || projectBusy} onClick={() => setGeminiOpen(true)}><WandSparkles size={17} /> Nhập câu lệnh</button></div>}
 
           {active === 'design' && selected === 'text' && (
             <div className="lv3-settings v44-text-tools">
               <div className="lv3-heading"><Type size={17} /> Văn bản</div>
-              <p className="v44-hint">Chọn kiểu chữ, sau đó thêm một lớp chữ mới. Nhấp đúp trên ảnh để sửa nội dung.</p>
-              <button type="button" className="v42-add-text" onClick={() => { setCreativeCommand({ seq: Date.now() + Math.random(), kind: 'text', fontFamily: selectedCreativeLayer?.kind === 'text' ? selectedCreativeLayer.fontFamily : newTextFont, value: 'Nhấp đúp để nhập chữ' }); if (window.innerWidth > 760) setLayersOpen(true); }}>+ Thêm chữ mới</button>
+              <p className="v44-hint">Kéo thả kiểu chữ vào ảnh hoặc bấm thêm chữ. Nhấp đúp vào chữ để nhập nội dung.</p>
+              <button type="button" className="v42-add-text ux-draggable" draggable={projectReady && !assetBusy && !projectBusy} onDragStart={e => beginCreativeDrag(e, {kind:'text', value:'Văn bản mới', fontFamily:newTextFont})} onClick={() => { setCreativeCommand({ seq: Date.now() + Math.random(), kind: 'text', fontFamily: selectedCreativeLayer?.kind === 'text' ? selectedCreativeLayer.fontFamily : newTextFont, value: 'Văn bản mới' }); if (window.innerWidth > 760) setLayersOpen(true); }}>+ Thêm chữ mới</button>
               {selectedCreativeLayer?.kind === 'text' ? <>
                 <div className="v44-inspector-head"><strong>Đang chỉnh chữ đã chọn</strong><small>{selectedCreativeLayer.locked ? 'Đã khóa — mở khóa trong Layers' : 'Sửa ở đây hoặc nhấp đúp lên chữ'}</small></div>
                 <label className="v44-input-label">Nội dung
                   <textarea rows={3} value={selectedCreativeLayer.value} disabled={selectedCreativeLayer.locked} onChange={ev => editCreative({ value: ev.target.value })} />
                 </label>
-              </> : <p className="v44-empty-hint">Chưa chọn lớp chữ. Chọn font trước rồi bấm “Thêm chữ mới”.</p>}
+              </> : <p className="v44-empty-hint">Chưa chọn lớp chữ. Kéo một mẫu chữ vào canvas hoặc bấm “Thêm chữ mới”.</p>}
               <h3 className="v44-gallery-heading">Kiểu chữ <small>{TEXT_FONT_STYLES.length} mẫu</small></h3>
               <div className="v44-font-gallery">{TEXT_FONT_STYLES.map(font => <button type="button" key={font.name}
                 className={`v44-font-card ${(selectedCreativeLayer?.kind === 'text' ? selectedCreativeLayer.fontFamily : newTextFont) === font.font ? 'active' : ''}`}
                 disabled={selectedCreativeLayer?.locked === true}
+                draggable={projectReady && !assetBusy && !projectBusy && !selectedCreativeLayer?.locked}
+                onDragStart={e => beginCreativeDrag(e, {kind:'text', value:'Văn bản mới', fontFamily:font.font})}
                 onClick={() => { setNewTextFont(font.font); if (selectedCreativeLayer?.kind === 'text') editCreative({ fontFamily: font.font }); }}
-                title={font.name}>
+                title={`Kéo vào ảnh hoặc chọn ${font.name}`}>
                 <span className="v44-font-preview" style={{ fontFamily: `"${font.font}", sans-serif` }}>{font.sample}</span><small>{font.name}</small>
               </button>)}</div>
 
@@ -1318,6 +1328,7 @@ export default function EditorPage() {
                 <Sticker size={17} /> Thêm sticker
               </div>
               <StickerTool
+                canDrag={projectReady && !assetBusy && !projectBusy}
                 onAddSticker={(sticker) => {
                   const id = `${Date.now()}-${Math.random()}`;
 
@@ -1392,20 +1403,8 @@ export default function EditorPage() {
                   />
                 </label>
 
-                <label>
-                  Độ mờ <b>{selectedCreativeLayer.opacity}%</b>
-                  <input
-                    type="range"
-                    min="0"
-                    max="100"
-                    value={selectedCreativeLayer.opacity}
-                    disabled={selectedCreativeLayer.locked}
-                    onChange={ev => editCreative({ opacity: Number(ev.target.value) })}
-                  />
-                </label>
               </div>
             )}
-          <div className="lv3-toolbox-footer"><CircleHelp size={16} /> Chọn lớp cần chỉnh sửa.</div>
         </section>
         <section className="lv3-center">
           <div className="lv3-canvas-toolbar"><div className="lv3-toolbar-label"><Move size={16} /> Không gian chỉnh sửa</div><div className="lv3-toolbar-tools"><button type="button" aria-pressed={!toolboxCollapsed} onClick={() => { setToolboxCollapsed(v => !v); if (window.innerWidth <= 760) setLayersOpen(false); }}><SlidersHorizontal size={16} />{toolboxCollapsed ? 'Công cụ' : 'Ẩn công cụ'}</button><button type="button" onClick={() => { setLayersOpen(v => !v); if (window.innerWidth <= 760) setToolboxCollapsed(true); }}><Layers3 size={16} />{layersOpen ? 'Ẩn lớp' : 'Các lớp'}</button><button onClick={() => inputRef.current?.click()}><FolderOpen size={16} /> Mở ảnh</button></div></div>
@@ -1480,17 +1479,6 @@ export default function EditorPage() {
                 />
               </label>
 
-              <label>
-                Độ mờ <b>{selectedCreativeLayer.opacity}%</b>
-                <input
-                  type="range"
-                  min="0"
-                  max="100"
-                  value={selectedCreativeLayer.opacity}
-                  disabled={selectedCreativeLayer.locked}
-                  onChange={ev => editCreative({ opacity: Number(ev.target.value) })}
-                />
-              </label>
             </div>
           )}
           {active === 'design' &&
@@ -1529,17 +1517,6 @@ export default function EditorPage() {
                   />
                 </label>
 
-                <label>
-                  Độ mờ <b>{selectedCreativeLayer.opacity}%</b>
-                  <input
-                    type="range"
-                    min="0"
-                    max="100"
-                    value={selectedCreativeLayer.opacity}
-                    disabled={selectedCreativeLayer.locked}
-                    onChange={ev => editCreative({ opacity: Number(ev.target.value) })}
-                  />
-                </label>
               </div>
             )}
           {active === 'design' && !isRegionEditing && selectedCreativeLayer?.kind === 'sticker' && (
@@ -1589,31 +1566,10 @@ export default function EditorPage() {
               >
                 Lật ngang
               </button>
-              <label>
-                Độ mờ <b>{selectedCreativeLayer.opacity}%</b>
-                <input
-                  type="range"
-                  min="0"
-                  max="100"
-                  value={selectedCreativeLayer.opacity}
-                  disabled={selectedCreativeLayer.locked}
-                  onChange={ev => editCreative({ opacity: Number(ev.target.value) })}
-                />
-              </label>
             </div>
           )}
           {active === 'design' && selected === 'add-image' && selectedImageLayer && (
             <div className="v44-text-properties n2-context-toolbar n2-image-toolbar">
-              <label>
-                Tên lớp
-                <input
-                  type="text"
-                  maxLength={90}
-                  value={selectedImageLayer.name}
-                  disabled={selectedImageLayer.locked}
-                  onChange={e => editImageLayer({ name: e.target.value })}
-                />
-              </label>
 
               {!selectedImageLayer.isBase && (
                 <label>
@@ -1656,19 +1612,6 @@ export default function EditorPage() {
                 Lật ngang
               </button>
 
-              <label>
-                Độ mờ <b>{selectedImageLayer.opacity}%</b>
-                <input
-                  type="range"
-                  min="0"
-                  max="100"
-                  value={selectedImageLayer.opacity}
-                  disabled={selectedImageLayer.locked}
-                  onChange={e => editImageLayer({
-                    opacity: Number(e.target.value)
-                  })}
-                />
-              </label>
             </div>
           )}
           <div className="lv3-canvas-space n1-with-layers">

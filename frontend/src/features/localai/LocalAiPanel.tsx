@@ -1,10 +1,11 @@
+/* LUMINA_V64_CLEAN_WORKSPACE */
 /* LUMINA_UI_V6 */
 import { useEffect, useRef, useState } from 'react';
 import { localAiApi } from '../../services/localAiApi';
 import type { LocalAiJob,LocalAiOperation } from '../../services/localAiApi';
 import BeforeAfterCompare from './BeforeAfterCompare';
 import './local-ai-panel.css';
-const LABELS: Record<LocalAiOperation,string> = {upscale2:'Nâng cấp ảnh 2×',removeBg:'Xóa nền trong suốt',denoise:'Khử nhiễu',enhance:'Tăng chất lượng ảnh',faceRestore:'Phục hồi khuôn mặt'};
+const LABELS: Record<LocalAiOperation,string> = {upscale2:'Làm nét ảnh AI',removeBg:'Xóa nền trong suốt',denoise:'Khử nhiễu',enhance:'Căn chỉnh tự động',faceRestore:'Phục hồi khuôn mặt'};
 export default function LocalAiPanel({operation,projectId,assetId,sourceUrl,disabled,onApply}:{
   operation:LocalAiOperation;projectId:number;assetId:number|null;sourceUrl:string|null;disabled:boolean;onApply:(job:LocalAiJob)=>Promise<void>
 }) {
@@ -61,7 +62,7 @@ export default function LocalAiPanel({operation,projectId,assetId,sourceUrl,disa
   const knownPercent=job&&typeof job.progress==='number'&&Number.isFinite(job.progress)&&job.progress>0?Math.max(0,Math.min(100,job.progress)):null;
   return <section className="n1-local-ai">
     <strong>{LABELS[operation]}</strong>
-    <p>Xem trước kết quả rồi áp dụng vào lớp ảnh đang chọn.</p>
+    <p>{operation==='upscale2' ? 'Làm nét và tăng kích thước ảnh thực 2×. So sánh trước/sau rồi áp dụng.' : 'Xem trước kết quả rồi áp dụng vào lớp ảnh đang chọn.'}</p>
     <button type="button" disabled={!assetId||disabled||submitting||applying||working} onClick={()=>void run()}>{submitting?'Đang chuẩn bị…':working?'Đang xử lý ảnh…':LABELS[operation]}</button>
     {!assetId&&<p className="n1-local-warning">Hãy chọn ảnh để bắt đầu.</p>}
     {job&&<div className="n1-local-status" aria-live="polite">
