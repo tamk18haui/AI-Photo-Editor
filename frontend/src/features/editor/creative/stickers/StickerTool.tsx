@@ -288,13 +288,13 @@ export default function StickerTool({
               padding: '8px 4px',
               minHeight: '52px',
               background:
-                selectedSticker?.id === sticker.id
-                  ? '#eff6ff'
-                  : '#ffffff',
-              border:
-                selectedSticker?.id === sticker.id
-                  ? '2px solid #2563eb'
-                  : '1px solid #d1d5db',
+  selectedSticker?.id === sticker.id
+    ? '#eee9ff'
+    : '#ffffff',
+border:
+  selectedSticker?.id === sticker.id
+    ? '2px solid #7654d5'
+    : '1px solid #ddd7e9',
               borderRadius: '8px',
               cursor: 'pointer',
             }}

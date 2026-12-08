@@ -1,3 +1,5 @@
+import { apiClient } from '../../../services/apiClient';
+import { assetApi } from '../../../services/assetApi';
 
 export type AssetType =
   | 'ORIGINAL'
@@ -21,38 +23,31 @@ export interface Asset {
   height?: number | null;
 }
 
-
-import { apiClient } from '../../../services/apiClient';
-
 export async function getProjectAssets(
   projectId: number,
-  assetType?: AssetType,
+  assetType?: AssetType
 ): Promise<Asset[]> {
   const response = await apiClient.get<Asset[]>(
     `/projects/${projectId}/assets`,
     {
-      params: assetType ? { assetType } : undefined,
-    },
+      params: assetType ? { assetType } : undefined
+    }
   );
 
   return response.data;
 }
 
-
 export async function uploadProjectAsset(
   projectId: number,
   file: File,
-  assetType: AssetType = 'IMAGE',
+  assetType: AssetType = 'IMAGE'
 ): Promise<Asset> {
-  const formData = new FormData();
+  return assetApi.upload(projectId, file, assetType);
+}
 
-  formData.append('file', file);
-  formData.append('assetType', assetType);
-
-  const response = await apiClient.post<Asset>(
-    `/projects/${projectId}/assets`,
-    formData,
-  );
-
-  return response.data;
+export async function getProjectAsset(
+  projectId: number,
+  assetId: number
+): Promise<Asset> {
+  return assetApi.get(projectId, assetId);
 }

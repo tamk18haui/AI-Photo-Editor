@@ -1,0 +1,50 @@
+.lv3-root .n2-sticker-toolbar input[type="text"] {
+  width: 65px;
+  height: 32px;
+  padding: 3px 6px;
+  box-sizing: border-box;
+  border: 1px solid #ddd7e9;
+  border-radius: 7px;
+  background: #fff;
+  color: #3b3451;
+  font-size: 18px;
+  text-align: center;
+}
+
+.lv3-root .n2-sticker-toolbar button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  gap: 6px;
+  min-height: 32px;
+  padding: 6px 10px;
+  border: 1px solid #ddd7e9;
+  border-radius: 7px;
+  background: #fff;
+  color: #3b3451;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.lv3-root .n2-sticker-toolbar button:hover:not(:disabled) {
+  background: #eee9ff;
+  border-color: #7654d5;
+}
+
+.lv3-root .n2-sticker-toolbar button[aria-pressed="true"] {
+  background: #7654d5;
+  border-color: #7654d5;
+  color: #fff;
+}
+
+.lv3-root .n2-sticker-toolbar button:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.lv3-root .n2-sticker-toolbar input:focus-visible,
+.lv3-root .n2-sticker-toolbar button:focus-visible {
+  outline: 2px solid #7654d5;
+  outline-offset: 2px;
+}

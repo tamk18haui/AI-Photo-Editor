@@ -1,5 +1,6 @@
 
-import { useState } from 'react';
+import { Pen, Paintbrush, Highlighter, Eraser } from 'lucide-react';
+import './drawing-tool.css';
 
 export type DrawingToolType = 'pen' | 'marker' | 'highlighter' | 'eraser';
 
@@ -12,124 +13,165 @@ export interface DrawingSettings {
 }
 
 interface DrawingToolProps {
+  settings: DrawingSettings;
+  disabled?: boolean;
   onDrawingChange?: (settings: DrawingSettings) => void;
 }
 
+const tools = [
+  { id: 'pen', name: 'Bút thường', icon: Pen },
+  { id: 'marker', name: 'Bút dạ', icon: Paintbrush },
+  { id: 'highlighter', name: 'Đánh dấu', icon: Highlighter },
+  { id: 'eraser', name: 'Tẩy', icon: Eraser }
+] as const;
+
+const colors = [
+  '#000000',
+  '#ffffff',
+  '#ef4444',
+  '#f97316',
+  '#eab308',
+  '#22c55e',
+  '#06b6d4',
+  '#3b82f6',
+  '#7654d5',
+  '#ec4899'
+];
+
 export default function DrawingTool({
-  onDrawingChange,
+  settings,
+  disabled = false,
+  onDrawingChange
 }: DrawingToolProps) {
-  const [tool, setTool] = useState<DrawingToolType>('pen');
-  const [color, setColor] = useState('#000000');
-  const [width, setWidth] = useState(4);
-  const [opacity, setOpacity] = useState(100);
-  const [enabled, setEnabled] = useState(false);
-
-  const notifyChange = (settings: DrawingSettings) => {
-    onDrawingChange?.(settings);
-  };
-
-  const updateSettings = (
-    changes: Partial<DrawingSettings>,
-  ) => {
-    const nextSettings: DrawingSettings = {
-      tool,
-      color,
-      width,
-      opacity,
-      enabled,
-      ...changes,
-    };
-
-    if (changes.tool !== undefined) setTool(changes.tool);
-    if (changes.color !== undefined) setColor(changes.color);
-    if (changes.width !== undefined) setWidth(changes.width);
-    if (changes.opacity !== undefined) setOpacity(changes.opacity);
-    if (changes.enabled !== undefined) setEnabled(changes.enabled);
-
-    notifyChange(nextSettings);
+  const updateSettings = (changes: Partial<DrawingSettings>) => {
+    onDrawingChange?.({
+      ...settings,
+      ...changes
+    });
   };
 
   return (
-    <div className="drawing-tool">
+    <fieldset
+  className="drawing-tool n2-drawing-tool"
+  disabled={disabled}
+  style={{
+    border: 0,
+    padding: 0,
+    margin: 0,
+    minWidth: 0
+  }}
+>
       <h3>Công cụ vẽ</h3>
 
-      <label htmlFor="drawing-tool-type">Loại công cụ</label>
-      <select
-        id="drawing-tool-type"
-        value={tool}
-        onChange={(event) =>
-          updateSettings({
-            tool: event.target.value as DrawingToolType,
-          })
-        }
-      >
-        <option value="pen">Bút thường</option>
-        <option value="marker">Bút dạ</option>
-        <option value="highlighter">Bút đánh dấu</option>
-        <option value="eraser">Tẩy</option>
-      </select>
+      <label>Loại công cụ</label>
+
+      <div className="n2-drawing-tools">
+        {tools.map(({ id, name, icon: Icon }) => (
+          <button
+            key={id}
+            type="button"
+            title={name}
+            aria-pressed={settings.tool === id}
+            className={settings.tool === id ? 'active' : ''}
+            onClick={() => updateSettings({
+              tool: id,
+              enabled: true
+            })}
+          >
+            <Icon size={20} />
+            <span>{name}</span>
+          </button>
+        ))}
+      </div>
 
       <label htmlFor="drawing-color">Màu sắc</label>
-      <input
-        id="drawing-color"
-        type="color"
-        value={color}
-        disabled={tool === 'eraser'}
-        onChange={(event) =>
-          updateSettings({ color: event.target.value })
-        }
-      />
+
+      <div className="n2-drawing-colors">
+        {colors.map(color => (
+          <button
+            key={color}
+            type="button"
+            title={color}
+            aria-label={`Chọn màu ${color}`}
+            aria-pressed={settings.color === color}
+            disabled={settings.tool === 'eraser'}
+            className={settings.color === color ? 'active' : ''}
+            style={{ backgroundColor: color }}
+            onClick={() => updateSettings({ color })}
+          />
+        ))}
+
+        <input
+          id="drawing-color"
+          type="color"
+          value={settings.color}
+          disabled={settings.tool === 'eraser'}
+          onChange={e => updateSettings({
+            color: e.target.value
+          })}
+        />
+      </div>
 
       <label htmlFor="drawing-width">
-        Độ dày: {width}px
+        Độ dày: {settings.width}px
       </label>
+
       <input
         id="drawing-width"
         type="range"
         min={1}
         max={50}
-        value={width}
-        onChange={(event) =>
-          updateSettings({ width: Number(event.target.value) })
-        }
+        value={settings.width}
+        onChange={e => updateSettings({
+          width: Number(e.target.value)
+        })}
       />
 
       <label htmlFor="drawing-opacity">
-        Độ mờ: {opacity}%
+        Độ trong suốt: {settings.opacity}%
       </label>
+
       <input
         id="drawing-opacity"
         type="range"
         min={10}
         max={100}
-        value={opacity}
-        onChange={(event) =>
-          updateSettings({ opacity: Number(event.target.value) })
-        }
+        value={settings.opacity}
+        disabled={settings.tool === 'eraser'}
+        onChange={e => updateSettings({
+          opacity: Number(e.target.value)
+        })}
       />
+
+      <div className="n2-drawing-preview">
+        <span
+          style={{
+            width: settings.width,
+            height: settings.width,
+            backgroundColor: settings.tool === 'eraser'
+              ? '#ffffff'
+              : settings.color,
+            opacity: settings.tool === 'eraser'
+              ? 1
+              : settings.opacity / 100
+          }}
+        />
+      </div>
 
       <button
         type="button"
-        onClick={() => updateSettings({ enabled: !enabled })}
+        className="n2-drawing-toggle"
+        aria-pressed={settings.enabled}
+        onClick={() => updateSettings({
+          enabled: !settings.enabled
+        })}
       >
-        {enabled ? 'Tắt chế độ vẽ' : 'Bật chế độ vẽ'}
+        {settings.enabled ? 'Tắt chế độ vẽ' : 'Bật chế độ vẽ'}
       </button>
 
-      <p>
-        Trạng thái: {enabled ? 'Đang bật' : 'Đang tắt'}
+            <p className="n2-drawing-status">
+        Trạng thái: {settings.enabled ? 'Đang bật' : 'Đang tắt'}
       </p>
-
-      <p>
-        Công cụ hiện tại: {
-          tool === 'pen'
-            ? 'Bút thường'
-            : tool === 'marker'
-              ? 'Bút dạ'
-              : tool === 'highlighter'
-                ? 'Bút đánh dấu'
-                : 'Tẩy'
-        }
-      </p>
-    </div>
+    </fieldset>
   );
 }

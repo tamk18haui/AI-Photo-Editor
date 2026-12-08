@@ -1,12 +1,12 @@
 /* LUMINA_UI_V6 */
 import { useEffect, useRef, useState } from 'react';
-import type { ChangeEvent, PointerEvent, WheelEvent } from 'react';
-import { ArrowDown, ArrowUp, Eye, EyeOff, ImagePlus, Layers3, Lock, Trash2, Unlock, Type, Sticker, Shapes, PanelRightClose, PanelRightOpen } from 'lucide-react';
+import type { ChangeEvent, PointerEvent, WheelEvent, DragEvent } from 'react';
+import { ArrowDown, ArrowUp, Eye, EyeOff, ImagePlus, Layers3, Lock, Trash2, Unlock, Type, Sticker, Shapes, PanelRightClose, PanelRightOpen, Copy, ChevronsUp, ChevronsDown } from 'lucide-react';
 import { assetApi } from '../services/assetApi';
 import { editorStateApi } from '../services/editorStateApi';
 import './layers-workspace.css';
 import { shapePath } from './shape-path-v6';
-import { photoFilter, readInk, inkPath, makeInk, inkHit } from './creative-geometry';
+import { photoFilter, readInk, inkPath, makeInk, eraseInkSegments } from './creative-geometry';
 import type { InkPoint, InkSettings } from './creative-geometry';
 import InkOverlay from './InkOverlay';
 import { placeStickers, readFaceSticker } from './face-sticker-geometry';
@@ -24,7 +24,31 @@ import { applyEditableCommands } from '../features/gemini/editorToolAdapter';
 import type { Step } from '../features/gemini/geminiJobsApi';
 import { geminiJobsApi } from '../features/gemini/geminiJobsApi';
 import type { ShapeFormatting } from '../features/editor/creative/shapes/ShapeFormattingControls';
+import {
+  resizeFromCorner,
+  rotateVector,
+  type ResizeCorner,
+  type TransformBox
+} from '../features/editor/creative/transform-geometry';
+import SelectionOverlay from '../features/editor/creative/selection/SelectionOverlay';
+import MaskOverlay from '../features/editor/creative/mask/MaskOverlay';
+import { exportSourceMaskPng } from '../features/editor/creative/mask/mask-source-geometry';
+import type { FaceData } from '../services/n4LocalAiApi';
+import FaceSelectionOverlay from './FaceSelectionOverlay';
+import { createFaceSelectionBoxes } from './face-selection-geometry';
+import type { MaskSettings } from '../features/editor/creative/mask/MaskTool';
 
+import type {
+  MaskData,
+  MaskStroke
+} from '../features/editor/creative/mask/mask-geometry';
+
+import type {
+  SelectionMode,
+  SelectionRegion
+} from '../features/editor/creative/selection/selection-geometry';
+
+import TransformControls from '../features/editor/creative/TransformControls';
 export type ImageLayer = {
   z?: number;
   id: string; assetId: number; url: string; name: string;
@@ -38,6 +62,16 @@ export type N5LayerBridge = {
   prepare: () => Promise<void>;
   resume: () => void;
   renderPng: () => Promise<Blob>;
+  getMaskSourceKey?: () => string | null;
+  exportSourceMask?: (mask: MaskData, expectedKey: string) => Promise<{
+  blob: Blob;
+  projectId: number;
+  assetId: number;
+  layerId: string;
+  width: number;
+  height: number;
+  sourceKey: string;
+}>;
   pickImage: () => void;
   addFaceStickers?: (draft: FaceDraft) => boolean;
   addExistingImage?: (a: { assetId: number; url: string; originalFileName?: string | null; projectId: number }) => void;
@@ -72,6 +106,7 @@ export type CreativeLayer = Partial<TextFormatting & ShapeFormatting> & {
   fontSize: number;
   color: string;
   rotation: number;
+  flipped?: boolean;
   visible: boolean;
   locked: boolean;
   opacity: number;
@@ -124,6 +159,26 @@ function wrapCreativeLines(ctx: CanvasRenderingContext2D, text: string, maxWidth
 }
 
 export default function LayersWorkspace(props: {
+  regionSelection?: {
+    mode: SelectionMode;
+    region: SelectionRegion | null;
+    onChange: (region: SelectionRegion | null) => void;
+    disabled?: boolean;
+  };
+  makeupFaceSelection?: {
+    assetId: number;
+    layerId: string;
+    faces: FaceData[];
+    selectedFaceIndex: number | null;
+    disabled: boolean;
+    onSelect: (faceIndex: number) => void;
+  } | null;
+  maskOverlay?: {
+    settings: MaskSettings;
+    mask: MaskData | null;
+    onStroke: (stroke: MaskStroke) => void;
+    disabled?: boolean;
+  };
   projectId: number; ready: boolean; originalAssetId: number | null; originalUrl: string | null; originalName: string; makeupPreview?: { assetId: number; url: string } | null; canvasWidth: number; canvasHeight: number; sourceDocument: Record<string, unknown> | null; active: boolean; panelOpen: boolean; onRequestOriginalImage: () => void; onStatus: (message: string) => void; projectName: string; ratio: string; cropMode: boolean; cropControlsHost: HTMLDivElement | null; drawingSettings: InkSettings | null; faceStickerDraft: FaceDraft | null; selectionMode: boolean; onSelectionHost: (node: HTMLDivElement | null) => void; onCropClose: () => void; onCropRatioChange: (ratio: string) => void; zoom: number; exportCommand: number; historyCommand: { seq: number; action: 'undo' | 'redo' } | null; frameCommand: { seq: number; frame: string } | null; backgroundCommand: { seq: number; type: 'transparent' | 'color' | 'image'; color?: string } | null; groupFilterCommand: { seq: number; filter: string } | null; onHistoryAvailability: (undo: boolean, redo: boolean) => void; onZoomChange: (zoom: number) => void; layerBridgeRef: { current: N5LayerBridge }; editCommand: { seq: number; patch: object } | null; creativeCommand: { seq: number; kind: 'text' | 'sticker' | 'shape'; value: string; fontFamily?: string } | null; creativeEditCommand: { seq: number; id: string; patch: Partial<CreativeLayer> } | null; imageLayerEditCommand: { seq: number; id: string; patch: Partial<ImageLayer> } | null; onSelectImageLayer: (value: { id: string; name: string; width: number; opacity: number; locked: boolean; isBase: boolean } | null) => void; onSelectCreativeLayer: (value: ({
     id: string;
     kind: 'text' | 'sticker' | 'shape';
@@ -133,6 +188,7 @@ export default function LayersWorkspace(props: {
     fontSize: number;
     width: number;
     rotation: number;
+    flipped: boolean;
     opacity: number;
     locked: boolean;
   } & TextFormatting & ShapeFormatting) | null) => void; onSelectBackground: (value: { type: 'transparent' | 'color' | 'image'; color: string; url?: string }) => void; onSelectGroupFilter: (filter: string) => void; onSelectImageEdits: (value: Record<string, number | string | boolean>, asset: { assetId: number; url: string; name: string }) => void
@@ -145,15 +201,57 @@ export default function LayersWorkspace(props: {
   // Non-destructive group filter. Render/Export treat the whole composition as one image.
   const [groupFilter, setGroupFilter] = useState('original');
   const [panelCollapsed, setPanelCollapsed] = useState(false);
+  const [draggingLayerId, setDraggingLayerId] = useState<string | null>(null);
+
+  const [dropTarget, setDropTarget] = useState<{
+    id: string;
+    position: 'above' | 'below';
+  } | null>(null);
   const [editingInline, setEditingInline] = useState<string | null>(null);
   const inlineRef = useRef<HTMLTextAreaElement>(null);
   const [pan, setPan] = useState({ x: 0, y: 0 });
+  const makeupPreviousView = useRef<{
+    zoom: number;
+    pan: { x: number; y: number };
+  } | null>(null);
+  const lastMakeupFace = useRef<{
+    assetId: number;
+    layerId: string;
+    faceIndex: number;
+  } | null>(null);
   const panning = useRef<{ x: number; y: number; panX: number; panY: number } | null>(null);
   const spaceDown = useRef(false);
   const [spaceHeld, setSpaceHeld] = useState(false);
   const nativeResolution = true;
   const [nativePixels, setNativePixels] = useState<{ width: number; height: number } | null>(null);
-  const resizeRef = useRef<{ id: string; kind: 'image' | 'creative'; clientX: number; width: number; recorded?: boolean } | null>(null);
+  const resizeRef = useRef<{
+    id: string;
+    kind: 'image' | 'creative';
+    corner: ResizeCorner;
+    clientX: number;
+    clientY: number;
+    width: number;
+    fontSize?: number;
+    stageWidth: number;
+    stageHeight: number;
+    scaleX: number;
+    scaleY: number;
+    box: TransformBox;
+    recorded?: boolean;
+  } | null>(null);
+  const rotateRef = useRef<{
+    id: string;
+    kind: 'image' | 'creative';
+    centerX: number;
+    centerY: number;
+    halfWidth: number;
+    halfHeight: number;
+    stageWidth: number;
+    stageHeight: number;
+    startAngle: number;
+    rotation: number;
+    recorded?: boolean;
+  } | null>(null);
   const [historyPast, setHistoryPast] = useState<string[]>([]);
   const [historyFuture, setHistoryFuture] = useState<string[]>([]);
   const lastHistory = useRef({ key: '', time: 0 });
@@ -170,6 +268,7 @@ export default function LayersWorkspace(props: {
         fontSize: currentCreative.fontSize,
         width: currentCreative.width,
         rotation: currentCreative.rotation,
+        flipped: currentCreative.flipped ?? false,
         opacity: currentCreative.opacity,
         locked: currentCreative.locked,
         bold: currentCreative.bold ?? true,
@@ -192,6 +291,7 @@ export default function LayersWorkspace(props: {
     currentCreative?.fontSize,
     currentCreative?.width,
     currentCreative?.rotation,
+    currentCreative?.flipped,
     currentCreative?.opacity,
     currentCreative?.locked,
     currentCreative?.bold,
@@ -325,19 +425,248 @@ export default function LayersWorkspace(props: {
     if (!e.ctrlKey && !e.metaKey) return;
     e.preventDefault(); onZoomChange(Math.min(1600, Math.max(50, zoom + (e.deltaY < 0 ? 4 : -4))));
   };
-  const startResize = (e: PointerEvent<HTMLButtonElement>, id: string, kind: 'image' | 'creative', width: number) => {
-    e.stopPropagation(); e.preventDefault(); e.currentTarget.setPointerCapture(e.pointerId); resizeRef.current = { id, kind, clientX: e.clientX, width };
+  const startResize = (
+    e: PointerEvent<HTMLButtonElement>,
+    id: string,
+    kind: 'image' | 'creative',
+    width: number,
+    corner: ResizeCorner = 'ne'
+  ) => {
+    e.stopPropagation();
+    e.preventDefault();
+
+    const stage = stageRef.current;
+
+    const creativeLayer = kind === 'creative'
+      ? creative.find(l => l.id === id)
+      : undefined;
+
+    const layer = kind === 'image'
+      ? layers.find(l => l.id === id)
+      : creativeLayer;
+
+    if (!stage || !layer || layer.locked || !layer.visible) return;
+
+    const element = Array.from(
+      stage.querySelectorAll<HTMLElement>('[data-n2-layer-id]')
+    ).find(el => el.dataset.n2LayerId === id);
+
+    if (!element) return;
+
+    const rect = stage.getBoundingClientRect();
+    const stageWidth = stage.clientWidth;
+    const stageHeight = stage.clientHeight;
+
+    if (!stageWidth || !stageHeight || !rect.width || !rect.height) return;
+    if (!element.offsetWidth || !element.offsetHeight) return;
+
+    e.currentTarget.setPointerCapture(e.pointerId);
+
+    resizeRef.current = {
+      id,
+      kind,
+      corner,
+      clientX: e.clientX,
+      clientY: e.clientY,
+      width,
+      fontSize: creativeLayer?.fontSize,
+      stageWidth,
+      stageHeight,
+      scaleX: rect.width / stageWidth,
+      scaleY: rect.height / stageHeight,
+      box: {
+        x: layer.x * stageWidth / 100,
+        y: layer.y * stageHeight / 100,
+        width: element.offsetWidth,
+        height: element.offsetHeight,
+        rotation: layer.rotation ?? 0,
+        originX: kind === 'image' ? 0.5 : 0,
+        originY: kind === 'image' ? 0.5 : 0
+      }
+    };
   };
+
   const moveResize = (e: PointerEvent<HTMLButtonElement>) => {
-    const value = resizeRef.current, rect = stageRef.current?.getBoundingClientRect(); if (!value || !rect || rect.width <= 0) return;
-    if (!value.recorded) { if (Math.abs(e.clientX - value.clientX) < 1) return; recordHistory('resize-' + value.id + '-' + Date.now()); value.recorded = true; }
-    const next = Math.min(200, Math.max(5, value.width + (e.clientX - value.clientX) / rect.width * 100));
-    if (value.kind === 'image') setLayers(items => items.map(l => l.id === value.id ? { ...l, width: next } : l));
-    else setCreative(items => items.map(l => l.id === value.id ? { ...l, width: next, ...(l.kind === 'sticker' ? { fontSize: Math.max(10, Math.min(500, l.fontSize * next / Math.max(5, l.width))) } : {}) } : l));
+    const value = resizeRef.current;
+
+    if (!value) return;
+
+    const deltaX = (e.clientX - value.clientX) / value.scaleX;
+    const deltaY = (e.clientY - value.clientY) / value.scaleY;
+
+    if (!value.recorded) {
+      if (Math.hypot(deltaX, deltaY) < 1) return;
+
+      recordHistory('resize-' + value.id + '-' + Date.now());
+
+      value.recorded = true;
+    }
+
+    const result = resizeFromCorner(
+      value.box,
+      value.corner,
+      deltaX,
+      deltaY,
+      5 / value.width,
+      200 / value.width
+    );
+
+    const patch = {
+      x: result.x / value.stageWidth * 100,
+      y: result.y / value.stageHeight * 100,
+      width: value.width * result.scale
+    };
+
+    if (value.kind === 'image') {
+      setLayers(items => items.map(l =>
+        l.id === value.id && !l.locked
+          ? { ...l, ...patch }
+          : l
+      ));
+    } else {
+      setCreative(items => items.map(l =>
+        l.id === value.id && !l.locked
+          ? {
+            ...l,
+            ...patch,
+            ...((l.kind === 'text' || l.kind === 'sticker')
+              && value.fontSize !== undefined
+              ? {
+                fontSize: Math.max(
+                  1,
+                  value.fontSize * result.scale
+                )
+              }
+              : {})
+          }
+          : l
+      ));
+    }
   };
   // V4.7: one authoritative photo for aspect ratio, native resolution and PNG export.
   // Previously preview selected the first 100% image while export selected the last:
   // in multi-layer projects this could use the wrong source dimensions.
+  const startRotate = (
+    e: PointerEvent<HTMLButtonElement>,
+    id: string,
+    kind: 'image' | 'creative'
+  ) => {
+    e.stopPropagation();
+    e.preventDefault();
+
+    const stage = stageRef.current;
+
+    const layer = kind === 'image'
+      ? layers.find(l => l.id === id)
+      : creative.find(l => l.id === id);
+
+    if (!stage || !layer || layer.locked || !layer.visible) return;
+
+    const element = Array.from(
+      stage.querySelectorAll<HTMLElement>('[data-n2-layer-id]')
+    ).find(el => el.dataset.n2LayerId === id);
+
+    if (!element) return;
+
+    const rect = stage.getBoundingClientRect();
+    const stageWidth = stage.clientWidth;
+    const stageHeight = stage.clientHeight;
+
+    if (!stageWidth || !stageHeight || !rect.width || !rect.height) return;
+
+    const halfWidth = element.offsetWidth / 2;
+    const halfHeight = element.offsetHeight / 2;
+    const rotation = layer.rotation ?? 0;
+
+    const offset = kind === 'creative'
+      ? rotateVector(halfWidth, halfHeight, rotation)
+      : { x: halfWidth, y: halfHeight };
+
+    const centerX = layer.x * stageWidth / 100 + offset.x;
+    const centerY = layer.y * stageHeight / 100 + offset.y;
+
+    const pointerX = (e.clientX - rect.left) * stageWidth / rect.width;
+    const pointerY = (e.clientY - rect.top) * stageHeight / rect.height;
+
+    e.currentTarget.setPointerCapture(e.pointerId);
+
+    rotateRef.current = {
+      id,
+      kind,
+      centerX,
+      centerY,
+      halfWidth,
+      halfHeight,
+      stageWidth,
+      stageHeight,
+      startAngle: Math.atan2(
+        pointerY - centerY,
+        pointerX - centerX
+      ),
+      rotation
+    };
+  };
+
+  const moveRotate = (e: PointerEvent<HTMLButtonElement>) => {
+    const value = rotateRef.current;
+    const rect = stageRef.current?.getBoundingClientRect();
+
+    if (!value || !rect || !rect.width || !rect.height) return;
+
+    const pointerX =
+      (e.clientX - rect.left) * value.stageWidth / rect.width;
+
+    const pointerY =
+      (e.clientY - rect.top) * value.stageHeight / rect.height;
+
+    const angle = Math.atan2(
+      pointerY - value.centerY,
+      pointerX - value.centerX
+    );
+
+    const delta = (angle - value.startAngle) * 180 / Math.PI;
+
+    const rotation = Math.round(
+      ((value.rotation + delta + 180) % 360 + 360) % 360 - 180
+    );
+
+    if (!value.recorded) {
+      if (rotation === value.rotation) return;
+
+      recordHistory('rotate-' + value.id + '-' + Date.now());
+      value.recorded = true;
+    }
+
+    if (value.kind === 'image') {
+      setLayers(items => items.map(l =>
+        l.id === value.id && !l.locked
+          ? { ...l, rotation }
+          : l
+      ));
+    } else {
+      const offset = rotateVector(
+        value.halfWidth,
+        value.halfHeight,
+        rotation
+      );
+
+      setCreative(items => items.map(l =>
+        l.id === value.id && !l.locked
+          ? {
+            ...l,
+            rotation,
+            x: (value.centerX - offset.x) / value.stageWidth * 100,
+            y: (value.centerY - offset.y) / value.stageHeight * 100
+          }
+          : l
+      ));
+    }
+  };
+
+  const endTransform = () => {
+    resizeRef.current = null;
+    rotateRef.current = null;
+  };
   const storedComposition = isObj(sourceDocument?.n1Composition) ? sourceDocument.n1Composition : {};
   const storedPrimary = Number(storedComposition.primaryAssetId);
   const lastUpscale = isObj(storedComposition.lastUpscale) ? storedComposition.lastUpscale : null;
@@ -409,6 +738,7 @@ export default function LayersWorkspace(props: {
       'fontSize',
       'width',
       'rotation',
+      'flipped',
       'opacity',
       'bold',
       'italic',
@@ -419,7 +749,19 @@ export default function LayersWorkspace(props: {
       'strokeWidth'
     ];
     const patch = Object.fromEntries(Object.entries(creativeEditCommand.patch).filter(([key]) => permitted.includes(key))) as Partial<CreativeLayer>;
-    if (Object.keys(patch).length) updateCreative(item.id, patch);
+    if (item.kind === 'sticker' && typeof patch.width === 'number') {
+      patch.fontSize = Math.max(
+        10,
+        Math.min(
+          500,
+          item.fontSize * patch.width / Math.max(5, item.width)
+        )
+      );
+    }
+
+    if (Object.keys(patch).length) {
+      updateCreative(item.id, patch);
+    }
   }, [creativeEditCommand, hydrated]);
   useEffect(() => {
     if (!ready || !sourceDocument) return;
@@ -504,6 +846,61 @@ export default function LayersWorkspace(props: {
     return placeStickers(draft, current, aspect, hasBasePhoto(current));
   };
   const facePlacements = facePlacementFor(faceStickerDraft);
+  const makeupSelection = props.makeupFaceSelection;
+
+  const makeupSourceUrl = makeupSelection && current
+    && current.id === makeupSelection.layerId
+    && current.assetId === makeupSelection.assetId
+    && current.visible && !current.locked
+    ? current.url : null;
+
+  const [makeupImageSize, setMakeupImageSize] = useState<{
+    url: string;
+    width: number;
+    height: number;
+  } | null>(null);
+
+  useEffect(() => {
+    setMakeupImageSize(null);
+    if (!makeupSourceUrl) return;
+
+    let cancelled = false;
+    const img = new window.Image();
+
+    img.onload = () => {
+      if (cancelled) return;
+      setMakeupImageSize({
+        url: makeupSourceUrl,
+        width: img.naturalWidth,
+        height: img.naturalHeight
+      });
+    };
+
+    img.onerror = () => {
+      if (!cancelled) setMakeupImageSize(null);
+    };
+
+    img.src = makeupSourceUrl;
+
+    return () => {
+      cancelled = true;
+      img.onload = null;
+      img.onerror = null;
+    };
+  }, [makeupSourceUrl]);
+
+  const makeupFaceBoxes = hydrated && ready && makeupSelection
+    && current && makeupSourceUrl && makeupImageSize
+    && makeupImageSize.url === makeupSourceUrl
+    ? createFaceSelectionBoxes(
+      makeupSelection.faces,
+      current,
+      makeupImageSize.width,
+      makeupImageSize.height,
+      aspect,
+      hasBasePhoto(current)
+    )
+    : [];
   const addFaceStickers = (draft: FaceDraft) => {
     const placements = facePlacementFor(draft); if (!placements.length) return false;
     const ranks = new Map(stack.map((entry, i) => [entry.layer.id, i]));
@@ -513,7 +910,92 @@ export default function LayersWorkspace(props: {
     setCreative(v => [...v.map(l => ({ ...l, z: ranks.get(l.id) ?? l.z })), ...next]);
     onStatus(`Đã thêm ${next.length} hiệu ứng khuôn mặt.`); return true;
   };
+  const getMaskSourceKey = (): string | null => {
+    if (
+      !hydrated ||
+      !ready ||
+      !current ||
+      current.locked ||
+      !current.visible ||
+      !current.assetId ||
+      !current.url ||
+      current.url.startsWith('blob:')
+    ) {
+      return null;
+    }
+
+    return JSON.stringify([
+      projectId,
+      current.id,
+      current.assetId,
+      current.url,
+      current.x,
+      current.y,
+      current.width,
+      current.rotation ?? 0,
+      current.flipped ?? false,
+      current.cropX ?? .5,
+      current.cropY ?? .5,
+      current.cropZoom ?? 1,
+      current.cropRatio,
+      aspect,
+      hasBasePhoto(current)
+    ]);
+  };
+    const exportSourceMask = async (
+    mask: MaskData,
+    expectedKey: string
+  ) => {
+    const sourceKey = getMaskSourceKey();
+
+    if (!current || !sourceKey || sourceKey !== expectedKey) {
+      throw new Error('Layer ảnh đã thay đổi hoặc không khả dụng.');
+    }
+
+    const photo = { ...current };
+    const sourceAspect = aspect;
+    const isBase = hasBasePhoto(current);
+
+    const image = await loadImage(photo.url);
+
+    if (
+      isBase &&
+      (
+        nativePixels?.width !== image.naturalWidth ||
+        nativePixels?.height !== image.naturalHeight
+      )
+    ) {
+      throw new Error('Kích thước ảnh nguồn chưa đồng bộ.');
+    }
+
+    const blob = await exportSourceMaskPng(
+      mask,
+      photo,
+      image.naturalWidth,
+      image.naturalHeight,
+      sourceAspect,
+      isBase
+    );
+
+    if (
+      layerBridgeRef.current.getMaskSourceKey?.() !== sourceKey
+    ) {
+      throw new Error('Layer ảnh đã thay đổi trong khi xuất Mask.');
+    }
+
+    return {
+      blob,
+      projectId,
+      assetId: photo.assetId,
+      layerId: photo.id,
+      width: image.naturalWidth,
+      height: image.naturalHeight,
+      sourceKey
+    };
+  };
   layerBridgeRef.current = {
+    getMaskSourceKey,
+    exportSourceMask,
     addFaceStickers, flush: flushLayers, prepare: async () => { suspended.current = true; await flushLayers(); }, resume: () => { suspended.current = false; }, renderPng: () => exportPng(false), pickImage: () => fileRef.current?.click(), pickBackground: () => backgroundRef.current?.click(), applyCommands: applyN5Commands,
     addExistingImage: a => { if (!hydrated || !ready || a.projectId !== projectId) return; const l = newLayer({ assetId: a.assetId, url: a.url, originalFileName: a.originalFileName ?? null }, layers.length ? 50 : 100); recordHistory('library-' + Date.now()); const ranks = new Map(stack.map((e, i) => [e.layer.id, i])); l.z = stack.length; setLayers(v => [...v.map(x => ({ ...x, z: ranks.get(x.id) ?? x.z })), l]); setCreative(v => v.map(x => ({ ...x, z: ranks.get(x.id) ?? x.z }))); selectImage(l); onStatus('Đã thêm ảnh từ thư viện.'); },
     replaceExistingImage: (a, sourceId, layerId) => { if (!hydrated || a.projectId !== projectId || !current || current.locked || !current.visible || current.assetId !== sourceId || current.id !== layerId) return false; const l = { ...current, assetId: a.assetId, url: a.url, name: a.originalFileName ?? current.name }; recordHistory('face-reshape-' + Date.now()); setLayers(v => v.map(x => x.id === l.id ? l : x)); selectImage(l); return true; },
@@ -572,11 +1054,352 @@ export default function LayersWorkspace(props: {
     const ranks = new Map(copy.map((e, i) => [e.layer.id, i]));
     setLayers(v => v.map(l => ({ ...l, z: ranks.get(l.id) }))); setCreative(v => v.map(l => ({ ...l, z: ranks.get(l.id) })));
   };
+  const startLayerDrag = (
+    e: DragEvent<HTMLDivElement>,
+    id: string
+  ) => {
+    const entry = stack.find(item => item.layer.id === id);
+
+    if (!entry || entry.layer.locked) {
+      e.preventDefault();
+      return;
+    }
+
+    e.dataTransfer.effectAllowed = 'move';
+    e.dataTransfer.setData('text/plain', id);
+
+    setDraggingLayerId(id);
+    setDropTarget(null);
+  };
+
+  const overLayerDrag = (
+    e: DragEvent<HTMLDivElement>,
+    id: string
+  ) => {
+    if (!draggingLayerId || draggingLayerId === id) {
+      setDropTarget(null);
+      return;
+    }
+
+    e.preventDefault();
+    e.dataTransfer.dropEffect = 'move';
+
+    const rect = e.currentTarget.getBoundingClientRect();
+
+    setDropTarget({
+      id,
+      position: e.clientY < rect.top + rect.height / 2
+        ? 'above'
+        : 'below'
+    });
+  };
+
+  const endLayerDrag = () => {
+    setDraggingLayerId(null);
+    setDropTarget(null);
+  };
+
+  const dropLayer = (
+    e: DragEvent<HTMLDivElement>,
+    targetId: string
+  ) => {
+    e.preventDefault();
+    e.stopPropagation();
+
+    const sourceId = draggingLayerId;
+
+    endLayerDrag();
+
+    if (!sourceId || sourceId === targetId) return;
+
+    const order = stackOrder(layers, creative).reverse();
+
+    const sourceIndex = order.findIndex(
+      item => item.layer.id === sourceId
+    );
+
+    if (sourceIndex < 0 || order[sourceIndex].layer.locked) return;
+
+    const [item] = order.splice(sourceIndex, 1);
+
+    const targetIndex = order.findIndex(
+      entry => entry.layer.id === targetId
+    );
+
+    if (targetIndex < 0) return;
+
+    const rect = e.currentTarget.getBoundingClientRect();
+
+    const above = e.clientY < rect.top + rect.height / 2;
+
+    order.splice(
+      above ? targetIndex : targetIndex + 1,
+      0,
+      item
+    );
+
+    const newOrder = order.reverse();
+
+    if (newOrder.every((entry, i) =>
+      entry.layer.id === stack[i]?.layer.id
+    )) return;
+
+    const ranks = new Map(
+      newOrder.map((entry, i) => [entry.layer.id, i])
+    );
+
+    recordHistory('drag-layer-' + Date.now());
+
+    setLayers(items => items.map(l => ({
+      ...l,
+      z: ranks.get(l.id)
+    })));
+
+    setCreative(items => items.map(l => ({
+      ...l,
+      z: ranks.get(l.id)
+    })));
+
+    onStatus('Đã thay đổi thứ tự lớp.');
+  };
+  const moveToEdge = (
+    id: string,
+    direction: 'top' | 'bottom'
+  ) => {
+    const order = stackOrder(layers, creative);
+    const index = order.findIndex(e => e.layer.id === id);
+
+    if (index < 0 || order[index].layer.locked) return;
+
+    const target = direction === 'top' ? order.length - 1 : 0;
+
+    if (index === target) return;
+
+    recordHistory('order-edge-' + Date.now());
+
+    const [item] = order.splice(index, 1);
+
+    if (direction === 'top') {
+      order.push(item);
+    } else {
+      order.unshift(item);
+    }
+
+    const ranks = new Map(
+      order.map((e, i) => [e.layer.id, i])
+    );
+
+    setLayers(items => items.map(l => ({
+      ...l,
+      z: ranks.get(l.id)
+    })));
+
+    setCreative(items => items.map(l => ({
+      ...l,
+      z: ranks.get(l.id)
+    })));
+  };
+  const duplicateCreative = (id: string) => {
+    const source = creative.find(l => l.id === id);
+
+    if (!source || source.locked) return;
+
+    const order = stackOrder(layers, creative);
+    const index = order.findIndex(e => e.layer.id === id);
+
+    if (index < 0) return;
+
+    const duplicate: CreativeLayer = {
+      ...source,
+      id: `creative-${Date.now()}-${Math.random().toString(36).slice(2, 9)}`,
+      name: `${source.name} - Bản sao`,
+      x: source.x + 3,
+      y: source.y + 3,
+      z: index + 1
+    };
+
+    const ranks = new Map(
+      order.map((entry, i) => [
+        entry.layer.id,
+        i > index ? i + 1 : i
+      ])
+    );
+
+    recordHistory('duplicate-' + duplicate.id);
+
+    setLayers(items => items.map(l => ({
+      ...l,
+      z: ranks.get(l.id)
+    })));
+
+    setCreative(items => [
+      ...items.map(l => ({
+        ...l,
+        z: ranks.get(l.id)
+      })),
+      duplicate
+    ]);
+
+    setEditingInline(null);
+    setSelected(null);
+    setCreativeSelected(duplicate.id);
+
+    onStatus('Đã nhân bản lớp.');
+  };
+  const duplicateImage = (id: string) => {
+    const source = layers.find(l => l.id === id);
+
+    if (!source || source.locked) return;
+
+    const order = stackOrder(layers, creative);
+    const index = order.findIndex(e => e.layer.id === id);
+
+    if (index < 0) return;
+
+    const duplicate: ImageLayer = {
+      ...source,
+      id: `layer-${source.assetId}-${Date.now()}-${Math.random().toString(36).slice(2, 9)}`,
+      name: `${source.name} - Bản sao`,
+      x: source.x + 3,
+      y: source.y + 3,
+      z: index + 1
+    };
+
+    const ranks = new Map(
+      order.map((entry, i) => [
+        entry.layer.id,
+        i > index ? i + 1 : i
+      ])
+    );
+
+    recordHistory('duplicate-' + duplicate.id);
+
+    setLayers(items => [
+      ...items.map(l => ({
+        ...l,
+        z: ranks.get(l.id)
+      })),
+      duplicate
+    ]);
+
+    setCreative(items => items.map(l => ({
+      ...l,
+      z: ranks.get(l.id)
+    })));
+
+    setEditingInline(null);
+    selectImage(duplicate);
+
+    onStatus('Đã nhân bản lớp ảnh.');
+  };
   const outputPixels = (() => {
     if (!nativePixels || !primaryPhoto) return null;
     if (!hasBasePhoto(primaryPhoto)) return { width: Math.max(1, canvasWidth || 1024), height: Math.max(1, Math.round((canvasWidth || 1024) / aspect)) };
     return cropOutput(nativePixels.width, nativePixels.height, aspect, primaryPhoto);
   })();
+  const focusMakeupFace = (faceIndex: number) => {
+    if (!makeupSelection || makeupSelection.disabled) return;
+
+    const box = makeupFaceBoxes.find(b => b.faceIndex === faceIndex);
+    const stage = stageRef.current;
+    const shell = stage?.closest<HTMLElement>('.n1-layer-stage-shell');
+
+    if (!box || !stage || !shell || zoom <= 0) return;
+
+    const rect = stage.getBoundingClientRect();
+    const shellRect = shell.getBoundingClientRect();
+
+    const baseWidth = rect.width / (zoom / 100);
+    const baseHeight = rect.height / (zoom / 100);
+
+    const left = Math.max(0, Math.min(...box.corners.map(p => p.x)));
+    const right = Math.min(1, Math.max(...box.corners.map(p => p.x)));
+    const top = Math.max(0, Math.min(...box.corners.map(p => p.y)));
+    const bottom = Math.min(1, Math.max(...box.corners.map(p => p.y)));
+
+    const faceWidth = (right - left) * baseWidth;
+    const faceHeight = (bottom - top) * baseHeight;
+
+    if (faceWidth <= 0 || faceHeight <= 0) return;
+
+    const centerX = (left + right) / 2;
+    const centerY = (top + bottom) / 2;
+
+    const nextZoom = Math.round(Math.min(
+      1600,
+      Math.max(100, Math.min(
+        shellRect.width * .6 / faceWidth,
+        shellRect.height * .6 / faceHeight
+      ) * 100)
+    ));
+
+    const scale = nextZoom / 100;
+
+    const stageCenterX = rect.left + rect.width / 2 - pan.x;
+    const stageCenterY = rect.top + rect.height / 2 - pan.y;
+
+    if (!makeupPreviousView.current) {
+      makeupPreviousView.current = { zoom, pan: { ...pan } };
+    }
+
+    setPan({
+      x: shellRect.left + shellRect.width / 2
+        - stageCenterX - (centerX - .5) * baseWidth * scale,
+      y: shellRect.top + shellRect.height / 2
+        - stageCenterY - (centerY - .5) * baseHeight * scale
+    });
+
+    onZoomChange(nextZoom);
+  };
+  useEffect(() => {
+    if (!makeupSelection || makeupSelection.selectedFaceIndex === null) {
+      lastMakeupFace.current = null;
+      return;
+    }
+
+    const faceIndex = makeupSelection.selectedFaceIndex;
+
+    if (!makeupFaceBoxes.some(b => b.faceIndex === faceIndex)) return;
+
+    const previous = lastMakeupFace.current;
+
+    lastMakeupFace.current = {
+      assetId: makeupSelection.assetId,
+      layerId: makeupSelection.layerId,
+      faceIndex
+    };
+
+    if (!previous || makeupSelection.disabled) return;
+
+    if (
+      previous.assetId === makeupSelection.assetId &&
+      previous.layerId === makeupSelection.layerId &&
+      previous.faceIndex !== faceIndex
+    ) {
+      focusMakeupFace(faceIndex);
+    }
+  });
+  useEffect(() => {
+    if (makeupSelection || !makeupPreviousView.current) return;
+
+    const previous = makeupPreviousView.current;
+    makeupPreviousView.current = null;
+    lastMakeupFace.current = null;
+
+    setPan(previous.pan);
+    onZoomChange(previous.zoom);
+  }, [makeupSelection, onZoomChange]);
+  const showFullMakeupImage = () => {
+    if (!makeupPreviousView.current) {
+      makeupPreviousView.current = {
+        zoom,
+        pan: { ...pan }
+      };
+    }
+
+    setPan({ x: 0, y: 0 });
+    onZoomChange(100);
+  };
   const zoomToNativePixels = () => {
     if (!nativePixels || !stageRef.current) { onStatus('Chưa đọc được pixel gốc để xem tỷ lệ 1:1.'); return; }
     const shownWidth = stageRef.current.getBoundingClientRect().width / (zoom / 100);
@@ -651,7 +1474,16 @@ export default function LayersWorkspace(props: {
             for (const [i, line] of wrapped.entries()) {
               const textY = i * lineHeight;
 
-              ctx.fillText(line, textX, textY);
+              if (l.kind === 'sticker' && l.flipped) {
+                ctx.save();
+                const lineWidth = ctx.measureText(line).width;
+                ctx.translate(textX + lineWidth, textY);
+                ctx.scale(-1, 1);
+                ctx.fillText(line, 0, 0);
+                ctx.restore();
+              } else {
+                ctx.fillText(line, textX, textY);
+              }
 
               if (underline && line.length > 0) {
                 const textWidth = ctx.measureText(line).width;
@@ -746,7 +1578,77 @@ export default function LayersWorkspace(props: {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [exportCommand]);
   const addInk = (points: InkPoint[], width: number) => { if (!drawingSettings || !hydrated) return; const g = makeInk(points, drawingSettings.width, width, aspect); if (!g) return; const ranks = new Map(stack.map((e, i) => [e.layer.id, i])); const l: CreativeLayer = { ...g, id: `ink-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`, kind: 'shape', name: 'Nét vẽ', color: drawingSettings.color, rotation: 0, fontSize: 42, visible: true, locked: false, opacity: drawingSettings.opacity * (drawingSettings.tool === 'highlighter' ? .35 : 1), z: stack.length }; recordHistory('ink-' + l.id); setLayers(v => v.map(x => ({ ...x, z: ranks.get(x.id) ?? x.z }))); setCreative(v => [...v.map(x => ({ ...x, z: ranks.get(x.id) ?? x.z })), l]); setSelected(null); setCreativeSelected(l.id); };
-  const eraseInk = (points: InkPoint[], width: number) => { if (!drawingSettings) return; const radius = drawingSettings.width / 2 / width * 100; const hit = new Set(creative.filter(l => l.visible && !l.locked && points.some(p => inkHit(l, p, aspect, radius))).map(l => l.id)); if (!hit.size) return; recordHistory('ink-erase-' + Date.now()); setCreative(v => v.filter(l => !hit.has(l.id))); setCreativeSelected(v => v && hit.has(v) ? null : v); };
+  const eraseInk = (points: InkPoint[], width: number) => {
+    if (!drawingSettings || !hydrated || width <= 0) return;
+
+    const radius = drawingSettings.width / 2 / width * 100;
+
+    const replacements = new Map<string, CreativeLayer[]>();
+
+    for (const layer of creative) {
+      if (!layer.visible || layer.locked) continue;
+
+      const parts = eraseInkSegments(
+        layer,
+        points,
+        aspect,
+        radius
+      );
+
+      if (parts === null) continue;
+
+      replacements.set(
+        layer.id,
+        parts.map((value, index) => ({
+          ...layer,
+          id: index === 0
+            ? layer.id
+            : `ink-${Date.now()}-${Math.random().toString(36).slice(2, 9)}`,
+          value
+        }))
+      );
+    }
+
+    if (!replacements.size) return;
+
+    const ranks = new Map<string, number>();
+
+    let z = 0;
+
+    for (const entry of stack) {
+      const parts = replacements.get(entry.layer.id);
+
+      if (parts !== undefined) {
+        for (const part of parts) {
+          ranks.set(part.id, z++);
+        }
+      } else {
+        ranks.set(entry.layer.id, z++);
+      }
+    }
+
+    recordHistory('ink-erase-' + Date.now());
+
+    setLayers(items => items.map(layer => ({
+      ...layer,
+      z: ranks.get(layer.id)
+    })));
+
+    setCreative(items => items.flatMap(layer =>
+      (replacements.get(layer.id) ?? [layer]).map(part => ({
+        ...part,
+        z: ranks.get(part.id)
+      }))
+    ));
+
+    setCreativeSelected(id =>
+      id && replacements.get(id)?.length === 0
+        ? null
+        : id
+    );
+
+    onStatus('Đã tẩy phần nét vẽ được chọn.');
+  };
   const cropReady = Boolean(cropMode && primaryPhoto && nativePixels && hasBasePhoto(primaryPhoto) && !primaryPhoto.locked && isQuarterTurn(primaryPhoto.rotation));
   return <>
     <input type="file" ref={fileRef} accept="image/png,image/jpeg,image/webp" hidden onChange={e => void addFile(e)} />
@@ -756,6 +1658,15 @@ export default function LayersWorkspace(props: {
     {active && selectionMode && <div className="n5-selection-host" ref={onSelectionHost} />}
     {active && !selectionMode && (!cropMode || !primaryPhoto) && <div className={`n1-layer-stage-shell ${spaceHeld ? 'n1-pan-mode' : ''}`} onWheel={wheelZoom} onPointerDownCapture={startPan} onPointerMove={movePan} onPointerUp={() => { panning.current = null }} onPointerCancel={() => { panning.current = null }}>
       <div className="n1-native-resolution" role="status" aria-live="polite">
+        {makeupSelection && makeupFaceBoxes.length > 0 && (
+          <button
+            type="button"
+            onClick={showFullMakeupImage}
+            title="Quay lại góc nhìn toàn bộ ảnh"
+          >
+            Xem toàn bộ ảnh
+          </button>
+        )}
         {nativePixels && outputPixels ? <>
           <span>Ảnh chính: <strong>{nativePixels.width} × {nativePixels.height} px</strong>{lastUpscale && Number(lastUpscale.assetId) === primaryPhoto?.assetId && [2, 4].includes(Number(lastUpscale.scale)) ? ` · AI ×${Number(lastUpscale.scale)} đã áp dụng` : ''}</span>
           <span>Xuất PNG: <strong>{outputPixels.width} × {outputPixels.height} px</strong>{effectiveRatio !== 'Tự do' || (primaryPhoto?.cropZoom ?? 1) > 1 ? ' (đã crop)' : ''}</span>
@@ -766,20 +1677,32 @@ export default function LayersWorkspace(props: {
       <div className="n1-stage-viewport" style={{ width: `min(100%, ${Math.max(10, Math.round(90 * aspect))}cqh)`, transform: `translate(${pan.x}px,${pan.y}px) scale(${zoom / 100})`, visibility: !layers.length && !creative.length ? 'hidden' : undefined }}>
         <div ref={stageRef} className="n1-layer-stage" style={{ background: background.type === 'color' ? background.color : 'transparent', aspectRatio: String(aspect), filter: FILTER_MAP[groupFilter] ?? 'none' }}>
           {background.type === 'image' && background.url && <img className="n1-background-image" src={background.url} alt="Ảnh nền" draggable={false} />}
-          {layers.filter(l => l.visible).map(l => <img key={l.id} draggable={false} alt={l.name} src={props.makeupPreview?.assetId === l.assetId && selected === l.id ? props.makeupPreview.url : l.url}
+          {layers.filter(l => l.visible).map(l => <img key={l.id} data-n2-layer-id={l.id} draggable={false} alt={l.name} src={props.makeupPreview?.assetId === l.assetId && selected === l.id ? props.makeupPreview.url : l.url}
             className={`n1-layer-canvas-image ${selected === l.id ? 'selected' : ''}`} style={{ left: hasBasePhoto(l) ? '0%' : `${l.x}%`, top: hasBasePhoto(l) ? '0%' : `${l.y}%`, width: `${l.width}%`, height: hasBasePhoto(l) ? '100%' : undefined, objectFit: hasBasePhoto(l) ? 'cover' : undefined, opacity: l.opacity / 100, zIndex: rank(l.id), cursor: l.locked ? 'default' : 'grab', filter: imageFilter(l), transform: imageTransform(l), ...(hasBasePhoto(l) ? cropStyle(l) : {}) }}
             onPointerDown={e => onDragStart(e, l)} onPointerMove={onDragMove} onPointerUp={() => { dragRef.current = null }} onPointerCancel={() => { dragRef.current = null }} />)}
-          {current && current.visible && !current.locked && !hasBasePhoto(current) && <button className="n1-resize-handle" type="button" title="Kéo ngang để thay đổi kích thước layer" aria-label="Thay đổi kích thước layer"
-            style={{ left: `${current.x + current.width}%`, top: `${current.y}%`, zIndex: 100000 }}
-            onPointerDown={e => startResize(e, current.id, 'image', current.width)} onPointerMove={moveResize} onPointerUp={() => { resizeRef.current = null }} onPointerCancel={() => { resizeRef.current = null }}>⇲</button>}
 
-          {creative.filter(l => l.visible).map(l => <div key={l.id} className={`n1-creative-object ${creativeSelected === l.id ? 'selected' : ''}`} onPointerDown={e => dragCreativeStart(e, l)} onPointerMove={dragCreativeMove} onPointerUp={() => { creativeDragRef.current = null }} onPointerCancel={() => { creativeDragRef.current = null }}
-            style={{ left: `${l.x}%`, top: `${l.y}%`, width: `${l.width}%`, color: l.color, opacity: l.opacity / 100, fontSize: `${l.fontSize / 1024 * 100}cqw`, fontFamily: l.fontFamily || 'Arial', lineHeight: 1.48, overflowWrap: 'break-word', wordBreak: 'normal', transform: `rotate(${l.rotation}deg)`, transformOrigin: '0 0', fontWeight: l.kind === 'text' ? 700 : 400, zIndex: rank(l.id), cursor: l.locked ? 'default' : 'move' }} onDoubleClick={() => { if (!l.locked && (l.kind === 'text' || l.kind === 'sticker')) setEditingInline(l.id) }}>
+
+          {creative.filter(l => l.visible).map(l => <div key={l.id} data-n2-layer-id={l.id} className={`n1-creative-object ${creativeSelected === l.id ? 'selected' : ''}`} onPointerDown={e => dragCreativeStart(e, l)} onPointerMove={dragCreativeMove} onPointerUp={() => { creativeDragRef.current = null }} onPointerCancel={() => { creativeDragRef.current = null }}
+            style={{
+              left: `${l.x}%`, top: `${l.y}%`, width: `${l.width}%`, color: l.color, opacity: l.opacity / 100, fontSize: `${l.fontSize / 1024 * 100}cqw`, fontFamily: l.fontFamily || 'Arial', lineHeight: 1.48, overflowWrap: 'break-word', wordBreak: 'normal', transform: `rotate(${l.rotation}deg)`, transformOrigin: '0 0', fontWeight: l.kind === 'text' && (l.bold ?? true) ? 700 : 400,
+              fontStyle: l.kind === 'text' && l.italic ? 'italic' : 'normal',
+              textDecoration: l.kind === 'text' && l.underline ? 'underline' : 'none',
+              textAlign: l.kind === 'text' ? (l.textAlign ?? 'left') : undefined, zIndex: rank(l.id), cursor: l.locked ? 'default' : 'move'
+            }} onDoubleClick={() => { if (!l.locked && (l.kind === 'text' || l.kind === 'sticker')) setEditingInline(l.id) }}>
             {editingInline === l.id && (l.kind === 'text' || l.kind === 'sticker') ?
               <textarea ref={inlineRef} className="n1-inline-editor" rows={l.kind === 'text' ? 3 : 1} value={l.value}
                 onPointerDown={e => e.stopPropagation()} onChange={e => updateCreative(l.id, { value: e.target.value })}
                 onBlur={() => setEditingInline(null)} onKeyDown={e => { if (e.key === 'Escape') { e.stopPropagation(); setEditingInline(null) } }} />
-              : l.kind === 'text' ? <span style={{ whiteSpace: 'pre-wrap', overflowWrap: 'break-word', wordBreak: 'normal', lineHeight: 1.48 }}>{l.value}</span> : l.kind === 'sticker' ? <span>{l.value}</span> : readFaceSticker(l.value) ? <FaceStickerArt parts={readFaceSticker(l.value)!.parts} /> : <svg
+              : l.kind === 'text' ? <span style={{ whiteSpace: 'pre-wrap', overflowWrap: 'break-word', wordBreak: 'normal', lineHeight: 1.48 }}>{l.value}</span> : l.kind === 'sticker' ? (
+                <span
+                  style={{
+                    display: 'inline-block',
+                    transform: l.flipped ? 'scaleX(-1)' : 'none'
+                  }}
+                >
+                  {l.value}
+                </span>
+              ) : readFaceSticker(l.value) ? <FaceStickerArt parts={readFaceSticker(l.value)!.parts} /> : <svg
                 className="v6-vector-shape"
                 viewBox="0 0 100 100"
                 aria-hidden="true"
@@ -806,19 +1729,120 @@ export default function LayersWorkspace(props: {
                 />
               </svg>}
           </div>)}
-          {currentCreative && currentCreative.visible && !currentCreative.locked && <button className="n1-resize-handle" type="button" title="Kéo để thay đổi kích thước chữ / sticker" aria-label="Thay đổi kích thước đối tượng" style={{ left: `${currentCreative.x + currentCreative.width}%`, top: `${currentCreative.y}%`, zIndex: 100001 }} onPointerDown={e => startResize(e, currentCreative.id, 'creative', currentCreative.width)} onPointerMove={moveResize} onPointerUp={() => { resizeRef.current = null }} onPointerCancel={() => { resizeRef.current = null }}>⇲</button>}
+
           {frame !== 'none' && <div className={`n1-template-frame n1-frame-${frame}`} aria-hidden="true" />}
           {facePlacements.map(p => { const preset = readFaceSticker(p.value); return preset ? <div key={`${p.faceIndex}-${p.value}`} className="n51-preview" style={{ left: `${p.x}%`, top: `${p.y}%`, width: `${p.width}%`, opacity: p.opacity / 100, transform: `rotate(${p.rotation}deg)` }}><FaceStickerArt parts={preset.parts} /></div> : null; })}
           {drawingSettings && layers.length > 0 && !spaceHeld && <InkOverlay settings={drawingSettings} aspect={aspect} onStroke={addInk} onErase={eraseInk} />}
-        </div></div></div>}
+        </div>
+
+        {makeupSelection && makeupFaceBoxes.length > 0 && !spaceHeld && (
+          <FaceSelectionOverlay
+            boxes={makeupFaceBoxes}
+            aspect={aspect}
+            selectedFaceIndex={makeupSelection.selectedFaceIndex}
+            disabled={makeupSelection.disabled}
+            onSelect={faceIndex => {
+              if (faceIndex === makeupSelection.selectedFaceIndex) {
+                focusMakeupFace(faceIndex);
+              } else {
+                makeupSelection.onSelect(faceIndex);
+              }
+            }}
+          />
+        )}
+        {props.regionSelection && layers.length > 0 && !spaceHeld && (
+          <SelectionOverlay
+            mode={props.regionSelection.mode}
+            region={props.regionSelection.region}
+            onChange={props.regionSelection.onChange}
+            disabled={props.regionSelection.disabled}
+          />
+        )}
+
+        {props.maskOverlay && layers.length > 0 && !spaceHeld && (
+          <MaskOverlay
+            settings={props.maskOverlay.settings}
+            mask={props.maskOverlay.mask}
+            onStroke={props.maskOverlay.onStroke}
+            disabled={props.maskOverlay.disabled}
+          />
+        )}
+
+        {current && current.visible && !current.locked && !hasBasePhoto(current) && !spaceHeld && !drawingSettings && !props.regionSelection && !props.maskOverlay && (
+          <TransformControls
+            key={current.id}
+            stageRef={stageRef}
+            layerId={current.id}
+            kind="image"
+            x={current.x}
+            y={current.y}
+            rotation={current.rotation ?? 0}
+            onResizeStart={(e, corner) =>
+              startResize(e, current.id, 'image', current.width, corner)
+            }
+            onResizeMove={moveResize}
+            onRotateStart={e =>
+              startRotate(e, current.id, 'image')
+            }
+            onRotateMove={moveRotate}
+            onEnd={endTransform}
+          />
+        )}
+
+        {currentCreative && currentCreative.visible && !currentCreative.locked && !spaceHeld && !drawingSettings && !props.regionSelection && !props.maskOverlay && editingInline !== currentCreative.id && (
+          <TransformControls
+            key={currentCreative.id}
+            stageRef={stageRef}
+            layerId={currentCreative.id}
+            kind="creative"
+            x={currentCreative.x}
+            y={currentCreative.y}
+            rotation={currentCreative.rotation}
+            onResizeStart={(e, corner) =>
+              startResize(
+                e,
+                currentCreative.id,
+                'creative',
+                currentCreative.width,
+                corner
+              )
+            }
+            onResizeMove={moveResize}
+            onRotateStart={e =>
+              startRotate(e, currentCreative.id, 'creative')
+            }
+            onRotateMove={moveRotate}
+            onEnd={endTransform}
+          />
+        )}
+
+      </div></div>}
     <aside className={`n1-layers-panel ${panelCollapsed ? 'n1-panel-collapsed' : ''}`} aria-label="Bảng lớp" style={{ display: panelOpen ? undefined : 'none' }}>
       <div className="n1-layers-title"><strong><Layers3 size={17} /> <span>Các lớp</span></strong><small>{layers.length + creative.length} lớp</small><button className="n1-panel-toggle" type="button" onClick={() => setPanelCollapsed(v => !v)} title={panelCollapsed ? 'Mở bảng lớp' : 'Thu gọn bảng lớp'}>{panelCollapsed ? <PanelRightOpen size={17} /> : <PanelRightClose size={17} />}</button></div>
       <div className="n1-layers-controls"><button onClick={() => { if (!layers.length) onRequestOriginalImage(); else fileRef.current?.click(); }} disabled={!ready || busy} title="Thêm ảnh vào Project"><ImagePlus size={16} /> Thêm ảnh</button></div>
       <div className="n1-layer-list-head">Danh sách lớp <small>Trên cùng → dưới cùng</small></div>
-      <div className="n1-layer-items">{[...stack].reverse().map(entry => entry.kind === 'creative' ? ((l: CreativeLayer) => <div key={l.id} className={`n1-layer-item ${creativeSelected === l.id ? 'active' : ''}`} role="button" tabIndex={0} aria-pressed={creativeSelected === l.id} onKeyDown={e => { if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); setSelected(null); setCreativeSelected(l.id) } }} onClick={() => { setSelected(null); setCreativeSelected(l.id) }}>
+      <div className="n1-layer-items">{[...stack].reverse().map(entry => entry.kind === 'creative' ? ((l: CreativeLayer) => <div key={l.id} className={`n1-layer-item
+  ${creativeSelected === l.id ? 'active' : ''}
+  ${draggingLayerId === l.id ? 'n2-layer-dragging' : ''}
+  ${dropTarget?.id === l.id ? `n2-drop-${dropTarget.position}` : ''}
+`}
+        draggable={!l.locked}
+        onDragStart={e => startLayerDrag(e, l.id)}
+        onDragOver={e => overLayerDrag(e, l.id)}
+        onDrop={e => dropLayer(e, l.id)}
+        onDragEnd={endLayerDrag} role="button" tabIndex={0} aria-pressed={creativeSelected === l.id} onKeyDown={e => { if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); setSelected(null); setCreativeSelected(l.id) } }} onClick={() => { setSelected(null); setCreativeSelected(l.id) }}>
         <span className="n1-creative-thumb">{l.kind === 'text' ? <Type size={18} /> : l.kind === 'shape' ? <Shapes size={18} /> : <Sticker size={18} />}</span><div className="n1-layer-info"><strong title={l.name}>{l.name}</strong><small title={readFaceSticker(l.value)?.name ?? (readInk(l.value) ? 'Nét vẽ tự do' : l.value)}>{readFaceSticker(l.value)?.name ?? (readInk(l.value) ? 'Nét vẽ tự do' : l.value)}</small></div>
         <button type="button" title="Ẩn/hiện" onClick={e => { e.stopPropagation(); updateCreative(l.id, { visible: !l.visible }) }}>{l.visible ? <Eye size={15} /> : <EyeOff size={15} />}</button>
-      </div>)(entry.layer) : ((l: ImageLayer) => <div key={l.id} className={`n1-layer-item ${selected === l.id ? 'active' : ''}`} role="button" tabIndex={0} aria-pressed={selected === l.id} onKeyDown={e => { if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); selectImage(l) } }} onClick={() => selectImage(l)}>
+      </div>)(entry.layer) : ((l: ImageLayer) => <div key={l.id} className={`n1-layer-item
+  ${selected === l.id ? 'active' : ''}
+  ${draggingLayerId === l.id ? 'n2-layer-dragging' : ''}
+  ${dropTarget?.id === l.id ? `n2-drop-${dropTarget.position}` : ''}
+`}
+        draggable={!l.locked}
+        onDragStart={e => startLayerDrag(e, l.id)}
+        onDragOver={e => overLayerDrag(e, l.id)}
+        onDrop={e => dropLayer(e, l.id)}
+        onDragEnd={endLayerDrag} role="button" tabIndex={0} aria-pressed={selected === l.id} onKeyDown={e => { if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); selectImage(l) } }} onClick={() => selectImage(l)}>
         <img src={l.url} alt="" /><div className="n1-layer-info"><strong title={l.name}>{l.name}</strong><small>{l.locked ? 'Đã khóa' : 'Lớp ảnh'}</small></div>
         <button type="button" title={l.visible ? 'Ẩn layer' : 'Hiện layer'} onClick={e => { e.stopPropagation(); update(l.id, { visible: !l.visible }) }}>{l.visible ? <Eye size={15} /> : <EyeOff size={15} />}</button>
       </div>)(entry.layer))}
@@ -829,25 +1853,180 @@ export default function LayersWorkspace(props: {
         </div>}
       </div>
       {currentCreative && <div className="n1-layer-manager-actions">
-        <strong title={currentCreative.name}>Lớp: {currentCreative.name}</strong>
+        <label className="n2-layer-name">
+          Tên lớp
+          <input
+            type="text"
+            maxLength={90}
+            value={currentCreative.name}
+            disabled={currentCreative.locked}
+            onChange={e => updateCreative(currentCreative.id, {
+              name: e.target.value
+            })}
+          />
+        </label>
+
         <div className="n1-layer-actions">
-          <button title="Đưa lên" disabled={currentCreative.locked || rank(currentCreative.id) === stack.length} onClick={() => move(currentCreative.id, 1)}><ArrowUp size={16} /></button>
-          <button title="Đưa xuống" disabled={currentCreative.locked || rank(currentCreative.id) === 1} onClick={() => move(currentCreative.id, -1)}><ArrowDown size={16} /></button>
-          <button type="button" title={currentCreative.locked ? 'Mở khóa' : 'Khóa'} onClick={() => updateCreative(currentCreative.id, { locked: !currentCreative.locked })}>{currentCreative.locked ? <Lock size={16} /> : <Unlock size={16} />}</button>
-          <button type="button" title="Xóa lớp" disabled={currentCreative.locked} onClick={() => { recordHistory('delete-creative'); setCreative(v => v.filter(x => x.id !== currentCreative.id)); setCreativeSelected(null) }}><Trash2 size={16} /></button>
+          <button
+            type="button"
+            title="Nhân bản lớp"
+            aria-label="Nhân bản lớp"
+            disabled={currentCreative.locked}
+            onClick={() => duplicateCreative(currentCreative.id)}
+          >
+            <Copy size={16} />
+          </button>
+
+          <button
+            title="Đưa lên"
+            disabled={currentCreative.locked || rank(currentCreative.id) === stack.length}
+            onClick={() => move(currentCreative.id, 1)}
+          >
+            <ArrowUp size={16} />
+          </button>
+
+          <button
+            title="Đưa xuống"
+            disabled={currentCreative.locked || rank(currentCreative.id) === 1}
+            onClick={() => move(currentCreative.id, -1)}
+          >
+            <ArrowDown size={16} />
+          </button>
+
+          <button
+            type="button"
+            title="Đưa lên trên cùng"
+            disabled={currentCreative.locked || rank(currentCreative.id) === stack.length}
+            onClick={() => moveToEdge(currentCreative.id, 'top')}
+          >
+            <ChevronsUp size={16} />
+          </button>
+
+          <button
+            type="button"
+            title="Đưa xuống dưới cùng"
+            disabled={currentCreative.locked || rank(currentCreative.id) === 1}
+            onClick={() => moveToEdge(currentCreative.id, 'bottom')}
+          >
+            <ChevronsDown size={16} />
+          </button>
+
+          <button
+            type="button"
+            title={currentCreative.locked ? 'Mở khóa' : 'Khóa'}
+            onClick={() => updateCreative(currentCreative.id, {
+              locked: !currentCreative.locked
+            })}
+          >
+            {currentCreative.locked ? <Lock size={16} /> : <Unlock size={16} />}
+          </button>
+
+          <button
+            type="button"
+            title="Xóa lớp"
+            disabled={currentCreative.locked}
+            onClick={() => {
+              recordHistory('delete-creative');
+              setCreative(v => v.filter(x => x.id !== currentCreative.id));
+              setCreativeSelected(null);
+            }}
+          >
+            <Trash2 size={16} />
+          </button>
         </div>
       </div>}
+
       {current && <div className="n1-layer-manager-actions">
         <strong title={current.name}>Lớp: {current.name}</strong>
+
         <div className="n1-layer-actions">
-          <button title="Đưa lên" aria-label="Đưa lớp lên" disabled={current.locked || rank(current.id) === stack.length} onClick={() => move(current.id, 1)}><ArrowUp size={16} /></button>
-          <button title="Đưa xuống" aria-label="Đưa lớp xuống" disabled={current.locked || rank(current.id) === 1} onClick={() => move(current.id, -1)}><ArrowDown size={16} /></button>
-          <button title={current.locked ? 'Mở khóa' : 'Khóa lớp'} onClick={() => update(current.id, { locked: !current.locked })}>{current.locked ? <Lock size={16} /> : <Unlock size={16} />}</button>
-          <button title="Xóa lớp khỏi bố cục" disabled={current.locked} onClick={() => setDeleteTarget(current.id)}><Trash2 size={16} /></button>
+          <button
+            type="button"
+            title="Nhân bản lớp ảnh"
+            aria-label="Nhân bản lớp ảnh"
+            disabled={current.locked}
+            onClick={() => duplicateImage(current.id)}
+          >
+            <Copy size={16} />
+          </button>
+
+          <button
+            title="Đưa lên"
+            aria-label="Đưa lớp lên"
+            disabled={current.locked || rank(current.id) === stack.length}
+            onClick={() => move(current.id, 1)}
+          >
+            <ArrowUp size={16} />
+          </button>
+
+          <button
+            title="Đưa xuống"
+            aria-label="Đưa lớp xuống"
+            disabled={current.locked || rank(current.id) === 1}
+            onClick={() => move(current.id, -1)}
+          >
+            <ArrowDown size={16} />
+          </button>
+
+          <button
+            type="button"
+            title="Đưa lên trên cùng"
+            disabled={current.locked || rank(current.id) === stack.length}
+            onClick={() => moveToEdge(current.id, 'top')}
+          >
+            <ChevronsUp size={16} />
+          </button>
+
+          <button
+            type="button"
+            title="Đưa xuống dưới cùng"
+            disabled={current.locked || rank(current.id) === 1}
+            onClick={() => moveToEdge(current.id, 'bottom')}
+          >
+            <ChevronsDown size={16} />
+          </button>
+
+          <button
+            title={current.locked ? 'Mở khóa' : 'Khóa lớp'}
+            onClick={() => update(current.id, {
+              locked: !current.locked
+            })}
+          >
+            {current.locked ? <Lock size={16} /> : <Unlock size={16} />}
+          </button>
+
+          <button
+            title="Xóa lớp khỏi bố cục"
+            disabled={current.locked}
+            onClick={() => setDeleteTarget(current.id)}
+          >
+            <Trash2 size={16} />
+          </button>
         </div>
-        {deleteTarget === current.id && <div className="n1-layer-confirm">Xóa lớp “{current.name}” khỏi bố cục? Asset gốc vẫn lưu trong Project.<div><button onClick={() => setDeleteTarget(null)}>Hủy</button><button className="danger" onClick={() => deleteLayer(current.id)}>Xóa lớp</button></div></div>}
+
+        {deleteTarget === current.id && (
+          <div className="n1-layer-confirm">
+            Xóa lớp “{current.name}” khỏi bố cục? Asset gốc vẫn lưu trong Project.
+            <div>
+              <button onClick={() => setDeleteTarget(null)}>
+                Hủy
+              </button>
+              <button
+                className="danger"
+                onClick={() => deleteLayer(current.id)}
+              >
+                Xóa lớp
+              </button>
+            </div>
+          </div>
+        )}
       </div>}
-      <div className="n1-layer-footer">{saveStatus || 'Tự động lưu bố cục'}<br />Lọc chung: <strong>{groupFilter === 'original' ? 'Không lọc' : groupFilter}</strong></div>
+
+      <div className="n1-layer-footer">
+        {saveStatus || 'Tự động lưu bố cục'}
+        <br />
+        Lọc chung: <strong>{groupFilter === 'original' ? 'Không lọc' : groupFilter}</strong>
+      </div>
     </aside>
   </>;
 }

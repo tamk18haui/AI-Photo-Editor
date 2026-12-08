@@ -1,0 +1,41 @@
+.lv3-root .n2-image-toolbar input[type="text"] {
+  width: 130px;
+  min-width: 100px;
+  height: 30px;
+  padding: 4px 8px;
+  border: 1px solid #ddd7e9;
+  border-radius: 6px;
+  background: #fcfaff;
+  color: #3b3451;
+  font-size: 12px;
+}
+
+.lv3-root .n2-image-toolbar button {
+  min-height: 30px;
+  padding: 4px 10px;
+  border: 1px solid #ddd7e9;
+  border-radius: 6px;
+  background: #fcfaff;
+  color: #3b3451;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.lv3-root .n2-image-toolbar button:hover:not(:disabled),
+.lv3-root .n2-image-toolbar button[aria-pressed="true"] {
+  background: #eee9ff;
+  border-color: #7654d5;
+  color: #7654d5;
+}
+
+.lv3-root .n2-image-toolbar input:focus-visible,
+.lv3-root .n2-image-toolbar button:focus-visible {
+  outline: 2px solid #7654d5;
+  outline-offset: 2px;
+}
+
+.lv3-root .n2-image-toolbar button:disabled,
+.lv3-root .n2-image-toolbar input:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}

@@ -34,7 +34,26 @@ import './editor-versions-n1.css';
 import './studio-refresh.css';
 import './editor-v6-fixes.css';
 import './editor-v5-creative.css';
-import { InkControls, AssetLibrary } from '../layouts/CreativeTools';
+import AssetLibrary from '../features/asset-library/components/AssetLibrary';
+import DrawingTool from '../features/editor/creative/drawing/DrawingTool';
+import SelectionTool from '../features/editor/creative/selection/SelectionTool';
+import MaskTool from '../features/editor/creative/mask/MaskTool';
+import type { MaskSettings } from '../features/editor/creative/mask/MaskTool';
+
+import {
+  maskFromSelection,
+  invertMask,
+  exportMaskPng,
+  addMaskStroke
+} from '../features/editor/creative/mask/mask-geometry';
+
+import type { MaskData } from '../features/editor/creative/mask/mask-geometry';
+import { Scan as MaskIcon } from 'lucide-react';
+import type {
+  SelectionMode,
+  SelectionRegion
+} from '../features/editor/creative/selection/selection-geometry';
+import { SquareDashed as SelectionIcon } from 'lucide-react';
 import type { InkSettings } from '../layouts/creative-geometry';
 import FaceReshape from '../layouts/FaceReshape';
 import FaceStickerPanel from '../layouts/FaceStickerPanel';
@@ -42,6 +61,10 @@ import type { FaceDraft } from '../layouts/face-sticker-geometry';
 import './face-sticker.css';
 import ShapeFormattingControls from '../features/editor/creative/shapes/ShapeFormattingControls';
 import type { ShapeFormatting } from '../features/editor/creative/shapes/ShapeFormattingControls';
+import '../features/editor/creative/stickers/sticker-formatting.css';
+import '../features/editor/creative/images/image-formatting.css';
+import { n4LocalAiApi } from '../services/n4LocalAiApi';
+import type { FaceData, LocalJob } from '../services/n4LocalAiApi';
 // LUMINA_V51_FACE_STICKER
 // LUMINA_V5_CREATIVE_COMPLETION
 import TextFormattingControls from '../features/editor/creative/text/TextFormattingControls';
@@ -72,7 +95,8 @@ const categories: CategoryItem[] = [
   {
     id: 'design', label: 'Chữ & đồ họa', icon: Type, children: [
       { id: 'text', label: 'Văn bản', icon: Type }, { id: 'sticker', label: 'Sticker', icon: Sticker },
-      { id: 'shape', label: 'Hình khối', icon: Layers3 }, { id: 'add-image', label: 'Chèn ảnh', icon: ImagePlus }, { id: 'drawing', label: 'Vẽ tự do', icon: Palette }, { id: 'assets', label: 'Thư viện ảnh', icon: ImageIcon }]
+      { id: 'shape', label: 'Hình khối', icon: Layers3 }, { id: 'add-image', label: 'Chèn ảnh', icon: ImagePlus }, { id: 'drawing', label: 'Vẽ tự do', icon: Palette }, { id: 'n2-selection', label: 'Chọn vùng', icon: SelectionIcon },
+      { id: 'n2-mask', label: 'Mặt nạ', icon: MaskIcon }, { id: 'assets', label: 'Thư viện ảnh', icon: ImageIcon }]
   },
   { id: 'template', label: 'Khung ảnh', icon: LayoutTemplate, children: [{ id: 'frame-none', label: 'Không khung' }] },
   { id: 'face', label: 'Chỉnh khuôn mặt', icon: Palette, children: [{ id: 'n4-makeup', label: 'Trang điểm & làm đẹp', icon: Palette }, { id: 'face-slim', label: 'Chỉnh thon mặt', icon: Sparkles }, { id: 'face-sticker', label: 'Hiệu ứng khuôn mặt', icon: Sparkles }, { id: 'n4-faceRestore', label: 'Phục hồi mặt', icon: WandSparkles }] },
@@ -127,11 +151,49 @@ export default function EditorPage() {
   const [active, setActive] = useState<Category>(() => categories.some(c => c.id === readUi().active) ? readUi().active! : 'edit');
   const [selected, setSelected] = useState(() => { const saved = readUi().selected; return saved === 'n4-upscale4' ? 'n4-upscale2' : typeof saved === 'string' && saved ? saved : (categories.find(c => c.id === active)?.children[0]?.id || 'crop'); });
   const [makeupPreview, setMakeupPreview] = useState<{ assetId: number; url: string } | null>(null);
+  const [makeupFaces, setMakeupFaces] = useState<FaceData[]>([]);
+  const [makeupFaceIndex, setMakeupFaceIndex] = useState<number | null>(null);
+  const [makeupFaceRequest, setMakeupFaceRequest] = useState<{ faceIndex: number; seq: number } | null>(null);
+  const [makeupFaceBlocked, setMakeupFaceBlocked] = useState(true);
   const [image, setImage] = useState<string | null>(null);
   const [cropControlsHost, setCropControlsHost] = useState<HTMLDivElement | null>(null);
   const [selectionHost, setSelectionHost] = useState<HTMLDivElement | null>(null);
   const [faceStickerDraft, setFaceStickerDraft] = useState<FaceDraft | null>(null);
-  const [inkSettings, setInkSettings] = useState<InkSettings>({ tool: 'pen', color: '#282638', width: 4, opacity: 100, enabled: true });
+  const [inkSettings, setInkSettings] = useState<InkSettings>({
+    tool: 'pen',
+    color: '#282638',
+    width: 4,
+    opacity: 100,
+    enabled: true
+  });
+
+  const [regionMode, setRegionMode] =
+    useState<SelectionMode>('rectangle');
+
+  const [selectionRegion, setSelectionRegion] =
+    useState<SelectionRegion | null>(null);
+
+  const [maskSettings, setMaskSettings] = useState<MaskSettings>({
+    tool: 'brush',
+    width: 30,
+    overlayOpacity: 50
+  });
+
+  const [maskData, setMaskData] =
+    useState<MaskData | null>(null);
+
+  const [maskExportBusy, setMaskExportBusy] =
+    useState(false);
+
+  const maskSourceKeyRef = useRef<string | null>(null);
+  const selectionSourceKeyRef = useRef<string | null>(null);
+  const maskAiRunningRef = useRef(false);
+
+  const [maskAiPreview, setMaskAiPreview] = useState<{
+    job: LocalJob;
+    sourceKey: string;
+    mask: MaskData;
+  } | null>(null);
   const [layersOpen, setLayersOpen] = useState(() => readUi().layersOpen ?? window.innerWidth > 1100);
   const [layerCommand, setLayerCommand] = useState<{ seq: number; patch: Partial<Edits> } | null>(null);
   const [historyCommand, setHistoryCommand] = useState<{ seq: number; action: 'undo' | 'redo' } | null>(null);
@@ -155,6 +217,7 @@ export default function EditorPage() {
     fontSize: number;
     width: number;
     rotation: number;
+    flipped: boolean;
     opacity: number;
     locked: boolean;
   } & TextFormatting & ShapeFormatting) | null>(null);
@@ -168,6 +231,7 @@ export default function EditorPage() {
       fontSize: number;
       width: number;
       rotation: number;
+      flipped: boolean;
       opacity: number;
     } & TextFormatting & ShapeFormatting>;
   } | null>(null);
@@ -187,6 +251,9 @@ export default function EditorPage() {
     } else if (!value) { lastImageSelection.current = null; }
   };
   const lastCreativeSelection = useRef<string | null>(null);
+  const isRegionEditing =
+    active === 'design' &&
+    (selected === 'n2-selection' || selected === 'n2-mask');
   const editCreative = (patch: Partial<{
     value: string;
     fontFamily: string;
@@ -194,6 +261,7 @@ export default function EditorPage() {
     fontSize: number;
     width: number;
     rotation: number;
+    flipped: boolean;
     opacity: number;
   } & TextFormatting & ShapeFormatting>) => {
     if (!selectedCreativeLayer || selectedCreativeLayer.locked) return;
@@ -206,17 +274,52 @@ export default function EditorPage() {
   };
   const handleCreativeSelection = (value: typeof selectedCreativeLayer) => {
     setSelectedCreativeLayer(value);
+
     if (value?.id && value.id !== lastCreativeSelection.current) {
       lastCreativeSelection.current = value.id;
-      if (!(active === 'design' && selected === 'drawing' && value.value.startsWith('ink:'))) { setActive('design'); setSelected(value.kind === 'text' ? 'text' : value.kind === 'shape' ? 'shape' : 'sticker'); }
-      setSidebarOpen(true); setToolboxCollapsed(false);
-    } else if (!value) { lastCreativeSelection.current = null; }
+
+      if (isRegionEditing) return;
+
+      if (
+        !(
+          active === 'design' &&
+          selected === 'drawing' &&
+          value.value.startsWith('ink:')
+        )
+      ) {
+        setActive('design');
+        setSelected(
+          value.kind === 'text'
+            ? 'text'
+            : value.kind === 'shape'
+              ? 'shape'
+              : 'sticker'
+        );
+      }
+
+      setSidebarOpen(true);
+      setToolboxCollapsed(false);
+    } else if (!value) {
+      lastCreativeSelection.current = null;
+    }
   };
   const [canvasSize, setCanvasSize] = useState({ width: 1024, height: 1024 });
   const [geminiOpen, setGeminiOpen] = useState(false);
   const [projectRefresh, setProjectRefresh] = useState(0);
   const [fileName, setFileName] = useState('Chưa có ảnh');
   const [edits, setEdits] = useState<Edits>(initial);
+
+  useEffect(() => {
+    setSelectionRegion(null);
+    setMaskData(null);
+  }, [
+    projectId,
+    projectRefresh,
+    edits.ratio,
+    canvasSize.width,
+    canvasSize.height
+  ]);
+
   const [textItems] = useState<
     (PositionedItem & { text: string })[]
   >([]);
@@ -401,6 +504,10 @@ export default function EditorPage() {
   undoCallback.current = undo; redoCallback.current = redo;
   useEffect(() => {
     const handler = (event: KeyboardEvent) => {
+      if (document.querySelector('.n2-asset-preview-dialog[open]')) {
+        return;
+      }
+
       const el = event.target as HTMLElement | null;
       if (el?.closest('input,textarea,[contenteditable="true"]')) return;
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'z') {
@@ -515,7 +622,35 @@ export default function EditorPage() {
 
 
   // N1_LOCAL_AI_BRIDGE_V1 - preserve N3 layers and persist N1 active image.
-  const applyLocalAi = async (job: LocalAiJob) => {
+  const applyLocalAi = async (
+    job: LocalAiJob,
+    expectedMaskSourceKey?: string
+  ) => {
+    const isMaskApply = expectedMaskSourceKey !== undefined;
+    if (isMaskApply && !selectedImageLayer?.isBase) {
+      throw new Error('Hãy chọn lớp ảnh chính để áp dụng mặt nạ AI.');
+    }
+    const makeupLayerId =
+      selected === 'n4-makeup' || isMaskApply
+        ? selectedImageLayer?.id
+        : undefined;
+
+    if (
+      (selected === 'n4-makeup' || isMaskApply) &&
+      !makeupLayerId
+    ) {
+      throw new Error('Hãy chọn lớp ảnh cần xử lý.');
+    }
+
+    if (
+      isMaskApply &&
+      (
+        selected !== 'n2-mask' ||
+        layersBridgeRef.current.getMaskSourceKey?.() !== expectedMaskSourceKey
+      )
+    ) {
+      throw new Error('Lớp ảnh nguồn đã thay đổi.');
+    }
     if (selectedImageLayer?.locked) throw new Error('Hãy mở khóa lớp ảnh trước khi áp dụng AI.');
     if (!job.resultAssetId || job.status !== 'COMPLETED' || job.projectId !== projectId) throw new Error('Invalid Local AI Job');
     if ('inputAssetId' in job && typeof job.inputAssetId === 'number' && job.inputAssetId !== activeAssetId) throw new Error('Kết quả này thuộc ảnh khác. Hãy chọn lại lớp ảnh đã xử lý.');
@@ -539,6 +674,19 @@ export default function EditorPage() {
         setStatus(`Ảnh mới có kích thước ${after.width}×${after.height} pixel thực. Đang áp dụng…`);
       }
       // Validate native pixel dimensions BEFORE attaching the AI job or touching N3 state.
+      if (makeupLayerId) {
+        const state = await editorStateApi.load(projectId);
+        const source = readComposition(state).find(l => l.id === makeupLayerId && l.assetId === activeAssetId);
+        if (!source || source.locked || !source.visible || lastImageSelection.current !== makeupLayerId) {
+          throw new Error('Lớp ảnh nguồn đã thay đổi, bị khóa hoặc bị ẩn.');
+        }
+      }
+      if (
+        isMaskApply &&
+        layersBridgeRef.current.getMaskSourceKey?.() !== expectedMaskSourceKey
+      ) {
+        throw new Error('Ảnh nguồn đã thay đổi trong quá trình áp dụng.');
+      }
       await localAiApi.attach(projectId, job.jobId);
       const latest = await editorStateApi.load(projectId);
       const previous = latest.n1Editor && typeof latest.n1Editor === 'object' && !Array.isArray(latest.n1Editor)
@@ -552,7 +700,14 @@ export default function EditorPage() {
       // AI edits REPLACE the selected source photo in the composition, rather than
       // stacking a transparent cut-out over the old opaque image.
       // This does NOT delete the original Cloudinary asset or N3 history.
-      const processedIndex = base.findIndex(l => l.assetId === activeAssetId);
+      const processedIndex = makeupLayerId
+        ? existing.findIndex(l => l.id === makeupLayerId && l.assetId === activeAssetId)
+        : base.findIndex(l => l.assetId === activeAssetId);
+
+      if (makeupLayerId && (processedIndex < 0 || base[processedIndex].locked || !base[processedIndex].visible || lastImageSelection.current !== makeupLayerId)) {
+        throw new Error('Không thể áp dụng kết quả AI vào lớp ảnh nguồn.');
+      }
+
       const sourceIndex = processedIndex >= 0 ? processedIndex : base.findIndex(l => l.x === 0 && l.y === 0 && l.width === 100);
       const output = {
         id: sourceIndex >= 0 ? base[sourceIndex].id : `ai-${job.jobId}-${job.resultAssetId}`,
@@ -632,6 +787,233 @@ export default function EditorPage() {
     };
     img.onerror = () => { setBusy(false); setStatus('Không đọc được ảnh để xuất; kiểm tra Cloudinary CORS.'); }; img.src = image;
   };
+  const handleExportMask = async () => {
+    if (
+      !maskData ||
+      !projectReady ||
+      assetBusy ||
+      projectBusy ||
+      maskExportBusy
+    ) return;
+
+    setMaskExportBusy(true);
+    setStatus('Đang xuất mặt nạ...');
+
+    try {
+      const source = await layersBridgeRef.current.renderPng();
+      const bitmap = await createImageBitmap(source);
+
+      try {
+        const blob = await exportMaskPng(
+          maskData,
+          bitmap.width,
+          bitmap.height
+        );
+
+        const url = URL.createObjectURL(blob);
+        const anchor = document.createElement('a');
+
+        anchor.href = url;
+        anchor.download = `mask-${projectId}.png`;
+
+        anchor.click();
+
+        window.setTimeout(() => {
+          URL.revokeObjectURL(url);
+        }, 1000);
+
+        setStatus('Đã xuất mặt nạ PNG về máy.');
+      } finally {
+        bitmap.close();
+      }
+    } catch (error) {
+      console.error('Mask export failed', error);
+      setStatus('Không thể xuất mặt nạ. Vui lòng thử lại.');
+    } finally {
+      setMaskExportBusy(false);
+    }
+  };
+  const handleApplyMaskAi = async () => {
+    if (
+      !maskAiPreview ||
+      maskAiPreview.mask !== maskData ||
+      maskExportBusy ||
+      maskAiRunningRef.current ||
+      assetBusy ||
+      projectBusy ||
+      !projectReady ||
+      !autosaveReady
+    ) return;
+
+    const preview = maskAiPreview;
+
+    if (
+      layersBridgeRef.current.getMaskSourceKey?.() !==
+      preview.sourceKey
+    ) {
+      setMaskAiPreview(null);
+      setStatus('Ảnh nguồn đã thay đổi. Hãy xử lý lại mặt nạ.');
+      return;
+    }
+
+    maskAiRunningRef.current = true;
+    setMaskExportBusy(true);
+
+    try {
+      setStatus('Đang áp dụng kết quả AI...');
+
+      await applyLocalAi(
+        preview.job,
+        preview.sourceKey
+      );
+
+      setMaskAiPreview(null);
+      setMaskData(null);
+      setSelectionRegion(null);
+
+      maskSourceKeyRef.current = null;
+      selectionSourceKeyRef.current = null;
+
+      setStatus('Đã áp dụng kết quả xóa vật thể.');
+    } catch (error) {
+      setStatus(
+        error instanceof Error
+          ? error.message
+          : 'Không thể áp dụng kết quả AI.'
+      );
+    } finally {
+      maskAiRunningRef.current = false;
+      setMaskExportBusy(false);
+    }
+  };
+  const handleRemoveByMask = async () => {
+    if (!selectedImageLayer?.isBase) {
+      setStatus('Xóa vật thể bằng Mask hiện hỗ trợ lớp ảnh chính.');
+      return;
+    }
+    if (
+      !maskData ||
+      !projectReady ||
+      !activeAssetId ||
+      !autosaveReady ||
+      assetBusy ||
+      projectBusy ||
+      maskExportBusy ||
+      maskAiRunningRef.current
+    ) return;
+
+    const bridge = layersBridgeRef.current;
+    const sourceKey = bridge.getMaskSourceKey?.();
+
+    if (!sourceKey || !bridge.exportSourceMask) {
+      setStatus('Hãy chọn lớp ảnh đang hiển thị và chưa bị khóa.');
+      return;
+    }
+
+    if (maskSourceKeyRef.current !== sourceKey) {
+      setStatus('Ảnh nguồn đã thay đổi. Hãy tạo lại mặt nạ.');
+      return;
+    }
+
+    const currentMask = maskData;
+
+    const checkSource = () => {
+      if (
+        layersBridgeRef.current.getMaskSourceKey?.() !== sourceKey ||
+        maskSourceKeyRef.current !== sourceKey
+      ) {
+        throw new Error('Ảnh nguồn đã thay đổi.');
+      }
+    };
+
+    maskAiRunningRef.current = true;
+    setMaskExportBusy(true);
+    setMaskAiPreview(null);
+
+    try {
+      setStatus('Đang chuẩn bị mặt nạ ảnh nguồn...');
+
+      const source = await bridge.exportSourceMask(
+        currentMask,
+        sourceKey
+      );
+
+      checkSource();
+
+      if (
+        source.projectId !== projectId ||
+        source.assetId !== activeAssetId
+      ) {
+        throw new Error('Mặt nạ không thuộc ảnh hiện tại.');
+      }
+
+      const file = new File(
+        [source.blob],
+        `mask-${source.assetId}-${Date.now()}.png`,
+        { type: 'image/png' }
+      );
+
+      setStatus('Đang tải mặt nạ lên hệ thống...');
+
+      const uploaded = await assetApi.upload(
+        projectId,
+        file,
+        'MASK'
+      );
+
+      checkSource();
+
+      if (
+        uploaded.width !== source.width ||
+        uploaded.height !== source.height
+      ) {
+        throw new Error('Kích thước mặt nạ đã tải lên không hợp lệ.');
+      }
+
+      setStatus('AI đang xóa vật thể bằng LaMa...');
+
+      const receipt = await n4LocalAiApi.removeObject(
+        {
+          projectId,
+          assetId: source.assetId
+        },
+        uploaded.assetId
+      );
+
+      const result = await n4LocalAiApi.waitForJob(
+        receipt.jobId,
+        { timeoutMs: 900_000 }
+      );
+
+      checkSource();
+
+      if (
+        result.projectId !== projectId ||
+        result.inputAssetId !== source.assetId ||
+        !result.resultAssetId ||
+        !result.resultUrl
+      ) {
+        throw new Error('Kết quả AI không thuộc ảnh nguồn.');
+      }
+
+      setMaskAiPreview({
+        job: result,
+        sourceKey,
+        mask: currentMask
+      });
+
+      setStatus('Đã xóa vật thể. Hãy kiểm tra kết quả trước khi áp dụng.');
+    } catch (error) {
+      setStatus(
+        error instanceof Error
+          ? error.message
+          : 'Không thể xóa vật thể bằng mặt nạ.'
+      );
+    } finally {
+      maskAiRunningRef.current = false;
+      setMaskExportBusy(false);
+    }
+  };
   const handleTool = (id: string) => {
     setSelected(id);
     if (id === 'add-image') { if (window.innerWidth > 760) setLayersOpen(true); layersBridgeRef.current.pickImage(); setStatus('Chọn ảnh để chèn lên ảnh chính. Các ảnh vẫn là layer chỉnh được.'); return; }
@@ -694,15 +1076,156 @@ export default function EditorPage() {
                 <p className="v44-empty-hint">Ảnh chính luôn phủ đúng khung cắt; không thay đổi kích thước canvas riêng.</p>}
             </div>}
           </div>}
-          {active === 'design' && selected === 'drawing' && <InkControls settings={inkSettings} onChange={setInkSettings} disabled={!projectReady || !image || assetBusy || projectBusy} />}
-          {active === 'design' && selected === 'assets' && projectReady && <AssetLibrary projectId={projectId} disabled={assetBusy || projectBusy} onUpload={() => layersBridgeRef.current.pickImage()} onAdd={asset => layersBridgeRef.current.addExistingImage?.(asset)} />}
-          {active === 'design' && selected === 'add-image' && <div className="lv3-settings"><div className="lv3-heading"><ImagePlus size={17} /> Chèn ảnh</div><button type="button" className="v42-add-text" onClick={() => layersBridgeRef.current.pickImage()}>+ Chọn ảnh từ máy</button><p className="v44-hint">Ảnh mới là một lớp riêng. Kéo để di chuyển hoặc kéo nút vuông để thay đổi kích thước.</p>            {selectedImageLayer && <div className="v44-image-inspector">
-            <h3>Ảnh đang chọn</h3>
-            <label>Tên lớp <input type="text" maxLength={90} disabled={selectedImageLayer.locked} value={selectedImageLayer.name} onChange={ev => editImageLayer({ name: ev.target.value })} /></label>
-            <label>Độ đục <b>{selectedImageLayer.opacity}%</b><input type="range" min="0" max="100" disabled={selectedImageLayer.locked} value={selectedImageLayer.opacity} onChange={ev => editImageLayer({ opacity: Number(ev.target.value) })} /></label>
-            {!selectedImageLayer.isBase ? <label>Kích thước lớp phụ <b>{Math.round(selectedImageLayer.width)}%</b><input type="range" min="5" max="150" disabled={selectedImageLayer.locked} value={selectedImageLayer.width} onChange={ev => editImageLayer({ width: Number(ev.target.value) })} /></label> :
-              <p className="v44-empty-hint">Ảnh chính luôn phủ đúng khung cắt; không thay đổi kích thước canvas riêng.</p>}
-          </div>}</div>}
+          {active === 'design' && selected === 'drawing' && (
+            <DrawingTool
+              settings={inkSettings}
+              onDrawingChange={setInkSettings}
+              disabled={!projectReady || !image || assetBusy || projectBusy}
+            />
+          )}
+          {active === 'design' && selected === 'n2-selection' && (
+            <SelectionTool
+              mode={regionMode}
+              region={selectionRegion}
+              disabled={!projectReady || !image || assetBusy || projectBusy}
+              onModeChange={setRegionMode}
+              onSelectionChange={setSelectionRegion}
+            />
+          )}
+          {active === 'design' && selected === 'n2-mask' && (
+            <>
+              <MaskTool
+                settings={maskSettings}
+                hasMask={maskData !== null}
+                hasSelection={selectionRegion !== null}
+                disabled={
+                  !projectReady ||
+                  !image ||
+                  assetBusy ||
+                  projectBusy ||
+                  maskExportBusy
+                }
+                onChange={setMaskSettings}
+                onUseSelection={() => {
+                  if (!selectionRegion) return;
+
+                  maskSourceKeyRef.current =
+                    selectionSourceKeyRef.current;
+
+                  setMaskAiPreview(null);
+                  setMaskData(maskFromSelection(selectionRegion));
+                  setStatus('Đã tạo mặt nạ từ vùng chọn.');
+                }}
+                onInvert={() => {
+                  setMaskAiPreview(null);
+                  setMaskData(current =>
+                    current ? invertMask(current) : null
+                  );
+                  setStatus('Đã đảo mặt nạ.');
+                }}
+                onClear={() => {
+                  maskSourceKeyRef.current = null;
+                  setMaskAiPreview(null);
+                  setMaskData(null);
+                  setStatus('Đã đặt lại mặt nạ.');
+                }}
+                onExport={() => void handleExportMask()}
+              />
+
+              <button
+                type="button"
+                className="lv3-purple-button"
+                disabled={
+                  !maskData ||
+                  !projectReady ||
+                  !activeAssetId ||
+                  !autosaveReady ||
+                  assetBusy ||
+                  projectBusy ||
+                  maskExportBusy ||
+                  !!selectedImageLayer?.locked
+                }
+                onClick={() => void handleRemoveByMask()}
+              >
+                {maskExportBusy
+                  ? 'Đang xử lý...'
+                  : 'Xóa vật thể bằng Mask'}
+              </button>
+
+              {maskAiPreview && maskAiPreview.mask === maskData && (
+                <div style={{ display: 'grid', gap: 10, marginTop: 12 }}>
+                  <strong>Kết quả xóa vật thể</strong>
+
+                  <img
+                    src={maskAiPreview.job.resultUrl ?? undefined}
+                    alt="Kết quả xóa vật thể bằng AI"
+                    style={{
+                      width: '100%',
+                      maxHeight: 260,
+                      objectFit: 'contain',
+                      borderRadius: 8
+                    }}
+                  />
+
+                  <button
+                    type="button"
+                    className="lv3-purple-button"
+                    disabled={
+                      maskExportBusy ||
+                      assetBusy ||
+                      projectBusy ||
+                      !autosaveReady ||
+                      !!selectedImageLayer?.locked
+                    }
+                    onClick={() => void handleApplyMaskAi()}
+                  >
+                    Áp dụng vào ảnh
+                  </button>
+
+                  <button
+                    type="button"
+                    disabled={maskExportBusy}
+                    onClick={() => setMaskAiPreview(null)}
+                  >
+                    Bỏ kết quả
+                  </button>
+                </div>
+              )}
+            </>
+          )}
+          {active === 'design' && selected === 'assets' && projectReady && (
+            <AssetLibrary
+              projectId={projectId}
+              disabled={assetBusy || projectBusy || !autosaveReady}
+              onAdd={asset => {
+                layersBridgeRef.current.addExistingImage?.(asset);
+
+                if (window.innerWidth > 760) {
+                  setLayersOpen(true);
+                }
+              }}
+            />
+          )}
+          {active === 'design' && selected === 'add-image' && (
+            <div className="lv3-settings">
+              <div className="lv3-heading">
+                <ImagePlus size={17} /> Chèn ảnh
+              </div>
+
+              <button
+                type="button"
+                className="v42-add-text"
+                onClick={() => layersBridgeRef.current.pickImage()}
+              >
+                + Chọn ảnh từ máy
+              </button>
+
+              <p className="v44-hint">
+                Kéo ảnh để di chuyển, kéo bốn góc để thay đổi kích thước
+                hoặc sử dụng nút xoay phía trên đối tượng.
+              </p>
+            </div>
+          )}
           {active === 'background' && !N4_TOOLS[selected] && <div className="lv3-settings v44-background-tools v46-background-panel">
             <div className="lv3-heading"><ImageIcon size={17} /> Thay nền ảnh</div>
             <p className="v44-hint">Chọn ảnh nền từ máy. Ảnh nền sẽ nằm <b>phía sau chủ thể</b>, được lưu cùng Project và tham gia bộ lọc khi xuất ảnh.</p>
@@ -726,8 +1249,10 @@ export default function EditorPage() {
           {active === 'filters' && <div className="v43-filter-sections"><p className="v45-mode-hint"><b>Bộ lọc toàn bố cục</b>: ảnh chính, ảnh chèn, nền, chữ, sticker và khung được xem như một hình duy nhất khi lọc/xuất. Layer vẫn chỉnh được ở bên phải.</p>{[...new Set(presets.map(p => p.group))].map(group => <section key={group}><h3>{group}</h3><div className="lv3-filters-grid">{presets.filter(p => p.group === group).map(p => <button key={p.id} onClick={() => handleTool(p.id)} className={edits.preset === p.id ? 'chosen' : ''}><span className="lv3-filter-thumb">{image ? <img src={image} alt="" style={{ filter: p.filter }} /> : <Palette size={30} />}</span><span>{p.name}</span></button>)}</div></section>)}</div>}
           {selected === 'n4-removeObject' && <N4CreativePanel inlineHost={selectionHost} inlineMode key={`${projectId}-${selected}-${activeAssetId}`} mode='remove' projectId={projectId} assetId={activeAssetId} sourceUrl={image} disabled={!projectReady || assetBusy || projectBusy || !autosaveReady || !!(image?.startsWith('blob:'))} onApply={applyLocalAi} />}
           {selected === 'face-sticker' && (projectReady && activeAssetId && image && selectedImageLayer && !image.startsWith('blob:') ? <FaceStickerPanel key={`${projectId}-${activeAssetId}-${selectedImageLayer.id}`} projectId={projectId} assetId={activeAssetId} layerId={selectedImageLayer.id} disabled={assetBusy || projectBusy || !autosaveReady || selectedImageLayer.locked} onDraft={setFaceStickerDraft} onApply={d => layersBridgeRef.current.addFaceStickers?.(d) ?? false} /> : <p className="n5-adjust-hint">Chọn một lớp ảnh chân dung đã lưu để bắt đầu.</p>)}
-          {selected === 'face-slim' && (activeAssetId && image && !image.startsWith('blob:') ? <FaceReshape key={`${projectId}-${activeAssetId}-${selectedImageLayer?.id ?? ''}`} projectId={projectId} assetId={activeAssetId} sourceUrl={image} disabled={!projectReady || assetBusy || projectBusy || !selectedImageLayer || selectedImageLayer.locked} onPreview={setMakeupPreview} onApply={(a, id) => { const ok = layersBridgeRef.current.replaceExistingImage?.(a, id, selectedImageLayer?.id ?? ''); if (!ok) throw Error('Ảnh nguồn không còn được chọn hoặc đã khóa.'); setStatus('Đã áp dụng chỉnh thon mặt.'); }} /> : <p className="n5-adjust-hint">Chọn ảnh chân dung trước.</p>)}
-          {selected === 'n4-makeup' && (activeAssetId && image && !image.startsWith('blob:') ? <MakeupLivePanel key={`${projectId}-${activeAssetId}`} projectId={projectId} assetId={activeAssetId} sourceUrl={image} disabled={!projectReady || assetBusy || projectBusy || !autosaveReady} onPreview={setMakeupPreview} onApply={applyLocalAi} /> : <p className="n4c-entry">Hãy chọn ảnh đã lưu trong dự án.</p>)}
+
+          {selected === 'face-slim' && (activeAssetId && image && !image.startsWith('blob:') ? <FaceReshape key={`${projectId}-${activeAssetId}-${selectedImageLayer?.id ?? ''}`} projectId={projectId} assetId={activeAssetId} sourceUrl={image} disabled={!projectReady || assetBusy || projectBusy || !autosaveReady || !selectedImageLayer || selectedImageLayer.locked} onPreview={setMakeupPreview} onApply={(a, id) => { const ok = layersBridgeRef.current.replaceExistingImage?.(a, id, selectedImageLayer?.id ?? ''); if (!ok) throw Error('Ảnh nguồn không còn được chọn hoặc đã khóa.'); setStatus('Đã áp dụng chỉnh thon mặt.'); }} /> : <p className="n5-adjust-hint">Chọn ảnh chân dung trước.</p>)}
+
+          {selected === 'n4-makeup' && (activeAssetId && image && !image.startsWith('blob:') ? <MakeupLivePanel key={`${projectId}-${activeAssetId}-${selectedImageLayer?.id ?? ''}`} projectId={projectId} assetId={activeAssetId} sourceUrl={image} disabled={!projectReady || assetBusy || projectBusy || !autosaveReady || !selectedImageLayer || selectedImageLayer.locked} onPreview={setMakeupPreview} onApply={applyLocalAi} onFacesDetected={setMakeupFaces} onFaceSelected={setMakeupFaceIndex} faceSelectionRequest={makeupFaceRequest} onFaceSelectionBlocked={setMakeupFaceBlocked} /> : <p className="n4c-entry">Hãy chọn ảnh đã lưu trong dự án.</p>)}
           {N4_TOOLS[selected] && <LocalAiPanel key={`${projectId}-${selected}-${activeAssetId}`} operation={N4_TOOLS[selected]} projectId={projectId} assetId={activeAssetId} sourceUrl={image} disabled={!projectReady || assetBusy || projectBusy || !autosaveReady || !!(image?.startsWith('blob:'))} onApply={applyLocalAi} />}
           {active === 'ai' && selected === 'prompt' && <div className="lv3-ai-box"><strong><Sparkles size={17} /> Lệnh chỉnh ảnh thông minh</strong>
             <p> Mô tả những thay đổi bạn muốn thực hiện.
@@ -818,32 +1343,18 @@ export default function EditorPage() {
             </div>
           )}
 
-          {active === 'design' && selectedCreativeLayer && (
-            selectedCreativeLayer.kind === 'sticker' ||
+          {active === 'design' &&
+            !isRegionEditing &&
+            selectedCreativeLayer?.kind === 'shape' &&
             (
-              selectedCreativeLayer.kind === 'shape' &&
-              (
-                readInk(selectedCreativeLayer.value) ||
-                readFaceSticker(selectedCreativeLayer.value)
-              )
-            )
-          ) && (
+              readInk(selectedCreativeLayer.value) ||
+              readFaceSticker(selectedCreativeLayer.value)
+            ) && (
               <div className="lv3-settings v44-text-properties v44-other-tools">
                 <div className="lv3-heading">
-                  Chỉnh {selectedCreativeLayer.kind === 'shape' ? 'hình khối' : 'sticker'} đã chọn
+                  Chỉnh đối tượng đã chọn
                 </div>
 
-                {selectedCreativeLayer.kind === 'sticker' && (
-                  <label>
-                    Nội dung
-                    <textarea
-                      rows={2}
-                      value={selectedCreativeLayer.value}
-                      disabled={selectedCreativeLayer.locked}
-                      onChange={ev => editCreative({ value: ev.target.value })}
-                    />
-                  </label>
-                )}
 
                 {selectedCreativeLayer.kind === 'shape' && (
                   <label>
@@ -898,7 +1409,7 @@ export default function EditorPage() {
         </section>
         <section className="lv3-center">
           <div className="lv3-canvas-toolbar"><div className="lv3-toolbar-label"><Move size={16} /> Không gian chỉnh sửa</div><div className="lv3-toolbar-tools"><button type="button" aria-pressed={!toolboxCollapsed} onClick={() => { setToolboxCollapsed(v => !v); if (window.innerWidth <= 760) setLayersOpen(false); }}><SlidersHorizontal size={16} />{toolboxCollapsed ? 'Công cụ' : 'Ẩn công cụ'}</button><button type="button" onClick={() => { setLayersOpen(v => !v); if (window.innerWidth <= 760) setToolboxCollapsed(true); }}><Layers3 size={16} />{layersOpen ? 'Ẩn lớp' : 'Các lớp'}</button><button onClick={() => inputRef.current?.click()}><FolderOpen size={16} /> Mở ảnh</button></div></div>
-          {active === 'design' && selectedCreativeLayer?.kind === 'text' && (
+          {active === 'design' && !isRegionEditing && selectedCreativeLayer?.kind === 'text' && (
             <div className="v44-text-properties n2-context-toolbar n2-text-toolbar">
               <label className="n2-font-select">
                 Font chữ
@@ -979,10 +1490,11 @@ export default function EditorPage() {
                   disabled={selectedCreativeLayer.locked}
                   onChange={ev => editCreative({ opacity: Number(ev.target.value) })}
                 />
-                           </label>
+              </label>
             </div>
           )}
           {active === 'design' &&
+            !isRegionEditing &&
             selectedCreativeLayer?.kind === 'shape' &&
             !readInk(selectedCreativeLayer.value) &&
             !readFaceSticker(selectedCreativeLayer.value) && (
@@ -1030,10 +1542,181 @@ export default function EditorPage() {
                 </label>
               </div>
             )}
+          {active === 'design' && !isRegionEditing && selectedCreativeLayer?.kind === 'sticker' && (
+            <div className="v44-text-properties n2-context-toolbar n2-sticker-toolbar">
+              <label>
+                Sticker
+                <input
+                  type="text"
+                  value={selectedCreativeLayer.value}
+                  disabled={selectedCreativeLayer.locked}
+                  onChange={ev => editCreative({ value: ev.target.value })}
+                />
+              </label>
+
+              <label>
+                Kích thước <b>{Math.round(selectedCreativeLayer.width)}%</b>
+                <input
+                  type="range"
+                  min="5"
+                  max="120"
+                  value={selectedCreativeLayer.width}
+                  disabled={selectedCreativeLayer.locked}
+                  onChange={ev => editCreative({ width: Number(ev.target.value) })}
+                />
+              </label>
+
+              <label>
+                Góc xoay <b>{selectedCreativeLayer.rotation}°</b>
+                <input
+                  type="range"
+                  min="-180"
+                  max="180"
+                  value={selectedCreativeLayer.rotation}
+                  disabled={selectedCreativeLayer.locked}
+                  onChange={ev => editCreative({ rotation: Number(ev.target.value) })}
+                />
+              </label>
+              <button
+                type="button"
+                aria-pressed={selectedCreativeLayer.flipped}
+                disabled={selectedCreativeLayer.locked}
+                onClick={() =>
+                  editCreative({
+                    flipped: !selectedCreativeLayer.flipped
+                  })
+                }
+              >
+                Lật ngang
+              </button>
+              <label>
+                Độ mờ <b>{selectedCreativeLayer.opacity}%</b>
+                <input
+                  type="range"
+                  min="0"
+                  max="100"
+                  value={selectedCreativeLayer.opacity}
+                  disabled={selectedCreativeLayer.locked}
+                  onChange={ev => editCreative({ opacity: Number(ev.target.value) })}
+                />
+              </label>
+            </div>
+          )}
+          {active === 'design' && selected === 'add-image' && selectedImageLayer && (
+            <div className="v44-text-properties n2-context-toolbar n2-image-toolbar">
+              <label>
+                Tên lớp
+                <input
+                  type="text"
+                  maxLength={90}
+                  value={selectedImageLayer.name}
+                  disabled={selectedImageLayer.locked}
+                  onChange={e => editImageLayer({ name: e.target.value })}
+                />
+              </label>
+
+              {!selectedImageLayer.isBase && (
+                <label>
+                  Kích thước <b>{Math.round(selectedImageLayer.width)}%</b>
+                  <input
+                    type="range"
+                    min="5"
+                    max="200"
+                    value={selectedImageLayer.width}
+                    disabled={selectedImageLayer.locked}
+                    onChange={e => editImageLayer({
+                      width: Number(e.target.value)
+                    })}
+                  />
+                </label>
+              )}
+
+              <label>
+                Góc xoay <b>{edits.rotation}°</b>
+                <input
+                  type="range"
+                  min="-180"
+                  max="180"
+                  value={edits.rotation}
+                  disabled={selectedImageLayer.locked}
+                  onChange={e => mutate({
+                    rotation: Number(e.target.value)
+                  })}
+                />
+              </label>
+
+              <button
+                type="button"
+                aria-pressed={edits.flipped}
+                disabled={selectedImageLayer.locked}
+                onClick={() => mutate({
+                  flipped: !edits.flipped
+                })}
+              >
+                Lật ngang
+              </button>
+
+              <label>
+                Độ mờ <b>{selectedImageLayer.opacity}%</b>
+                <input
+                  type="range"
+                  min="0"
+                  max="100"
+                  value={selectedImageLayer.opacity}
+                  disabled={selectedImageLayer.locked}
+                  onChange={e => editImageLayer({
+                    opacity: Number(e.target.value)
+                  })}
+                />
+              </label>
+            </div>
+          )}
           <div className="lv3-canvas-space n1-with-layers">
             {projectReady && <LayersWorkspace projectId={projectId} ready={projectReady} originalAssetId={activeAssetId} originalUrl={image}
+              makeupFaceSelection={
+                selected === 'n4-makeup' && activeAssetId && selectedImageLayer
+                  ? {
+                    assetId: activeAssetId,
+                    layerId: selectedImageLayer.id,
+                    faces: makeupFaces,
+                    selectedFaceIndex: makeupFaceIndex,
+                    disabled: makeupFaceBlocked || assetBusy || projectBusy || !autosaveReady || selectedImageLayer.locked,
+                    onSelect: faceIndex => setMakeupFaceRequest(previous => ({
+                      faceIndex,
+                      seq: (previous?.seq ?? 0) + 1
+                    }))
+                  }
+                  : null
+              }
               originalName={fileName} makeupPreview={(selected === 'n4-makeup' || selected === 'face-slim') && makeupPreview?.assetId === activeAssetId ? makeupPreview : null} canvasWidth={canvasSize.width} canvasHeight={canvasSize.height}
-              sourceDocument={projectState} active={true} panelOpen={layersOpen} onRequestOriginalImage={() => inputRef.current?.click()} layerBridgeRef={layersBridgeRef} onZoomChange={next => setEdits(v => ({ ...v, zoom: next }))} onStatus={setStatus} projectName={projectName} ratio={edits.ratio} cropMode={active === 'edit' && selected === 'crop'} cropControlsHost={toolboxCollapsed ? null : cropControlsHost} drawingSettings={active === 'design' && selected === 'drawing' && inkSettings.enabled ? inkSettings : null} faceStickerDraft={selected === 'face-sticker' ? faceStickerDraft : null} selectionMode={selected === 'n4-removeObject'} onSelectionHost={setSelectionHost} onCropClose={() => setSelected('move')} onCropRatioChange={ratio => setEdits(v => v.ratio === ratio ? v : { ...v, ratio })} zoom={edits.zoom} exportCommand={exportCommand} historyCommand={historyCommand} frameCommand={frameCommand} backgroundCommand={backgroundCommand} groupFilterCommand={groupFilterCommand} onHistoryAvailability={(canUndo, canRedo) => { setLayerCanUndo(canUndo); setLayerCanRedo(canRedo); }}
+              sourceDocument={projectState} active={true} panelOpen={layersOpen} onRequestOriginalImage={() => inputRef.current?.click()} layerBridgeRef={layersBridgeRef} onZoomChange={next => setEdits(v => ({ ...v, zoom: next }))} onStatus={setStatus} projectName={projectName} ratio={edits.ratio} cropMode={active === 'edit' && selected === 'crop'} cropControlsHost={toolboxCollapsed ? null : cropControlsHost} drawingSettings={active === 'design' && selected === 'drawing' && inkSettings.enabled ? inkSettings : null} faceStickerDraft={selected === 'face-sticker' ? faceStickerDraft : null} regionSelection={active === 'design' && selected === 'n2-selection' ? { mode: regionMode, region: selectionRegion, disabled: !projectReady || !image || assetBusy || projectBusy || maskExportBusy, onChange: region => { selectionSourceKeyRef.current = region ? layersBridgeRef.current.getMaskSourceKey?.() ?? null : null; setSelectionRegion(region); } } : undefined} maskOverlay={
+                active === 'design' && selected === 'n2-mask'
+                  ? {
+                    settings: maskSettings,
+                    mask: maskData,
+                    disabled:
+                      !projectReady ||
+                      !image ||
+                      assetBusy ||
+                      projectBusy ||
+                      maskExportBusy,
+                    onStroke: stroke => {
+                      const key =
+                        layersBridgeRef.current.getMaskSourceKey?.() ?? null;
+
+                      const sameSource = maskSourceKeyRef.current === key;
+
+                      maskSourceKeyRef.current = key;
+                      setMaskAiPreview(null);
+
+                      setMaskData(current =>
+                        addMaskStroke(sameSource ? current : null, stroke)
+                      );
+                    }
+                  }
+                  : undefined
+              }
+              selectionMode={selected === 'n4-removeObject'} onSelectionHost={setSelectionHost} onCropClose={() => setSelected('move')} onCropRatioChange={ratio => setEdits(v => v.ratio === ratio ? v : { ...v, ratio })} zoom={edits.zoom} exportCommand={exportCommand} historyCommand={historyCommand} frameCommand={frameCommand} backgroundCommand={backgroundCommand} groupFilterCommand={groupFilterCommand} onHistoryAvailability={(canUndo, canRedo) => { setLayerCanUndo(canUndo); setLayerCanRedo(canRedo); }}
               editCommand={layerCommand} creativeCommand={creativeCommand} creativeEditCommand={creativeEditCommand} imageLayerEditCommand={imageLayerEditCommand} onSelectCreativeLayer={handleCreativeSelection} onSelectImageLayer={handleImageLayerSelection} onSelectBackground={setBackgroundSelection} onSelectGroupFilter={filter => setEdits(v => v.preset === filter ? v : { ...v, preset: filter })}
               onSelectImageEdits={(v, asset) => { setEdits(old => ({ ...old, ...v } as Edits)); if (asset) { setActiveAssetId(asset.assetId); setImage(asset.url); setFileName(asset.name); } }} />}
             {!projectReady && (image ? (
