@@ -14,7 +14,22 @@ def run(image: Image.Image, args: dict, mask: Image.Image | None) -> Image.Image
     method = choice(args.get('method', 'LAMA'), {'LAMA', 'OPENCV'}, 'method')
     if method == 'LAMA':
         from processors.lama import run as run_lama
-        return run_lama(image, mask)
+        # LUMINA_LAMA_MASK_PADDING_V1: grow the binary removal mask once,
+        # at source resolution, before native/ROI/OpenVINO inference.
+        selection = np.asarray(require_source_mask(mask, image.size), dtype=np.uint8)
+        binary = (selection >= 128).astype(np.uint8)
+        padding = 20  # radius in original-image pixels; 10 + 10 from Colab trial
+        if binary.any():
+            # Keep at least some known context if the expanded mask covers the canvas.
+            while padding > 0:
+                kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE,
+                                                   (2 * padding + 1, 2 * padding + 1))
+                expanded = cv2.dilate(binary, kernel)
+                if not expanded.all():
+                    binary = expanded
+                    break
+                padding //= 2
+        return run_lama(image, Image.fromarray(binary * 255, 'L'))
     selection = np.asarray(require_source_mask(mask, image.size), dtype=np.uint8)
     selection = ((selection >= 128) * 255).astype('uint8')
     if not np.any(selection):
