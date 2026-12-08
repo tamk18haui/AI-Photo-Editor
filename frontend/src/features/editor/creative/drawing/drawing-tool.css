@@ -1,0 +1,148 @@
+.lv3-root .n2-drawing-tool {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  color: #3b3451;
+}
+
+.lv3-root .n2-drawing-tool h3 {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.lv3-root .n2-drawing-tool label {
+  font-size: 12px;
+  font-weight: 600;
+  color: #3b3451;
+}
+
+.lv3-root .n2-drawing-tools {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.lv3-root .n2-drawing-tools button {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 64px;
+  padding: 8px;
+  margin: 0;
+  border: 1px solid #ddd7e9;
+  border-radius: 8px;
+  background: #fcfaff;
+  color: #3b3451;
+  font-size: 11px;
+  cursor: pointer;
+  transition: 0.15s ease;
+}
+
+.lv3-root .n2-drawing-tools button:hover {
+  background: #f3efff;
+  border-color: #7654d5;
+}
+
+.lv3-root .n2-drawing-tools button.active {
+  background: #eee9ff;
+  border-color: #7654d5;
+  color: #7654d5;
+}
+
+.lv3-root .n2-drawing-colors {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.lv3-root .n2-drawing-colors button {
+  width: 25px;
+  height: 25px;
+  min-width: 25px;
+  padding: 0;
+  margin: 0;
+  border: 1px solid #ddd7e9;
+  border-radius: 50%;
+  cursor: pointer;
+  box-shadow: none;
+}
+
+.lv3-root .n2-drawing-colors button.active {
+  outline: 2px solid #7654d5;
+  outline-offset: 2px;
+}
+
+.lv3-root .n2-drawing-colors input[type="color"] {
+  width: 28px;
+  height: 28px;
+  padding: 2px;
+  border: 1px solid #ddd7e9;
+  border-radius: 6px;
+  background: #fcfaff;
+  cursor: pointer;
+}
+
+.lv3-root .n2-drawing-tool input[type="range"] {
+  width: 100%;
+  accent-color: #7654d5;
+  cursor: pointer;
+}
+
+.lv3-root .n2-drawing-preview {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 72px;
+  border: 1px dashed #ddd7e9;
+  border-radius: 8px;
+  background: #f7f4fc;
+}
+
+.lv3-root .n2-drawing-preview span {
+  display: block;
+  border-radius: 50%;
+  box-shadow: 0 0 0 1px #00000015;
+}
+
+.lv3-root .n2-drawing-tool .n2-drawing-toggle {
+  width: 100%;
+  padding: 10px;
+  border: 1px solid #7654d5;
+  border-radius: 8px;
+  background: #7654d5;
+  color: #ffffff;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.lv3-root .n2-drawing-tool .n2-drawing-toggle:hover {
+  background: #6543c4;
+}
+
+.lv3-root .n2-drawing-tool .n2-drawing-toggle[aria-pressed="true"] {
+  background: #eee9ff;
+  color: #7654d5;
+}
+
+.lv3-root .n2-drawing-tool .n2-drawing-status {
+  margin: 0;
+  font-size: 12px;
+  color: #786f8c;
+  text-align: center;
+}
+
+.lv3-root .n2-drawing-tool button:disabled,
+.lv3-root .n2-drawing-tool input:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.lv3-root .n2-drawing-tool button:focus-visible {
+  outline: 2px solid #7654d5;
+  outline-offset: 2px;
+}

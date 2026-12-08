@@ -34,7 +34,26 @@ import './editor-versions-n1.css';
 import './studio-refresh.css';
 import './editor-v6-fixes.css';
 import './editor-v5-creative.css';
-import { InkControls, AssetLibrary } from '../layouts/CreativeTools';
+import { AssetLibrary } from '../layouts/CreativeTools';
+import DrawingTool from '../features/editor/creative/drawing/DrawingTool';
+import SelectionTool from '../features/editor/creative/selection/SelectionTool';
+import MaskTool from '../features/editor/creative/mask/MaskTool';
+import type { MaskSettings } from '../features/editor/creative/mask/MaskTool';
+
+import {
+  maskFromSelection,
+  invertMask,
+  exportMaskPng,
+  addMaskStroke
+} from '../features/editor/creative/mask/mask-geometry';
+
+import type { MaskData } from '../features/editor/creative/mask/mask-geometry';
+import { Scan as MaskIcon } from 'lucide-react';
+import type {
+  SelectionMode,
+  SelectionRegion
+} from '../features/editor/creative/selection/selection-geometry';
+import { SquareDashed as SelectionIcon } from 'lucide-react';
 import type { InkSettings } from '../layouts/creative-geometry';
 import FaceReshape from '../layouts/FaceReshape';
 import FaceStickerPanel from '../layouts/FaceStickerPanel';
@@ -74,7 +93,8 @@ const categories: CategoryItem[] = [
   {
     id: 'design', label: 'Chữ & đồ họa', icon: Type, children: [
       { id: 'text', label: 'Văn bản', icon: Type }, { id: 'sticker', label: 'Sticker', icon: Sticker },
-      { id: 'shape', label: 'Hình khối', icon: Layers3 }, { id: 'add-image', label: 'Chèn ảnh', icon: ImagePlus }, { id: 'drawing', label: 'Vẽ tự do', icon: Palette }, { id: 'assets', label: 'Thư viện ảnh', icon: ImageIcon }]
+      { id: 'shape', label: 'Hình khối', icon: Layers3 }, { id: 'add-image', label: 'Chèn ảnh', icon: ImagePlus }, { id: 'drawing', label: 'Vẽ tự do', icon: Palette }, { id: 'n2-selection', label: 'Chọn vùng', icon: SelectionIcon },
+      { id: 'n2-mask', label: 'Mặt nạ', icon: MaskIcon }, { id: 'assets', label: 'Thư viện ảnh', icon: ImageIcon }]
   },
   { id: 'template', label: 'Khung ảnh', icon: LayoutTemplate, children: [{ id: 'frame-none', label: 'Không khung' }] },
   { id: 'face', label: 'Chỉnh khuôn mặt', icon: Palette, children: [{ id: 'n4-makeup', label: 'Trang điểm & làm đẹp', icon: Palette }, { id: 'face-slim', label: 'Chỉnh thon mặt', icon: Sparkles }, { id: 'face-sticker', label: 'Hiệu ứng khuôn mặt', icon: Sparkles }, { id: 'n4-faceRestore', label: 'Phục hồi mặt', icon: WandSparkles }] },
@@ -133,7 +153,32 @@ export default function EditorPage() {
   const [cropControlsHost, setCropControlsHost] = useState<HTMLDivElement | null>(null);
   const [selectionHost, setSelectionHost] = useState<HTMLDivElement | null>(null);
   const [faceStickerDraft, setFaceStickerDraft] = useState<FaceDraft | null>(null);
-  const [inkSettings, setInkSettings] = useState<InkSettings>({ tool: 'pen', color: '#282638', width: 4, opacity: 100, enabled: true });
+  const [inkSettings, setInkSettings] = useState<InkSettings>({
+    tool: 'pen',
+    color: '#282638',
+    width: 4,
+    opacity: 100,
+    enabled: true
+  });
+
+  const [regionMode, setRegionMode] =
+    useState<SelectionMode>('rectangle');
+
+  const [selectionRegion, setSelectionRegion] =
+    useState<SelectionRegion | null>(null);
+
+  const [maskSettings, setMaskSettings] = useState<MaskSettings>({
+    tool: 'brush',
+    width: 30,
+    overlayOpacity: 50
+  });
+
+  const [maskData, setMaskData] =
+    useState<MaskData | null>(null);
+
+  const [maskExportBusy, setMaskExportBusy] =
+    useState(false);
+
   const [layersOpen, setLayersOpen] = useState(() => readUi().layersOpen ?? window.innerWidth > 1100);
   const [layerCommand, setLayerCommand] = useState<{ seq: number; patch: Partial<Edits> } | null>(null);
   const [historyCommand, setHistoryCommand] = useState<{ seq: number; action: 'undo' | 'redo' } | null>(null);
@@ -191,6 +236,9 @@ export default function EditorPage() {
     } else if (!value) { lastImageSelection.current = null; }
   };
   const lastCreativeSelection = useRef<string | null>(null);
+  const isRegionEditing =
+    active === 'design' &&
+    (selected === 'n2-selection' || selected === 'n2-mask');
   const editCreative = (patch: Partial<{
     value: string;
     fontFamily: string;
@@ -211,17 +259,52 @@ export default function EditorPage() {
   };
   const handleCreativeSelection = (value: typeof selectedCreativeLayer) => {
     setSelectedCreativeLayer(value);
+
     if (value?.id && value.id !== lastCreativeSelection.current) {
       lastCreativeSelection.current = value.id;
-      if (!(active === 'design' && selected === 'drawing' && value.value.startsWith('ink:'))) { setActive('design'); setSelected(value.kind === 'text' ? 'text' : value.kind === 'shape' ? 'shape' : 'sticker'); }
-      setSidebarOpen(true); setToolboxCollapsed(false);
-    } else if (!value) { lastCreativeSelection.current = null; }
+
+      if (isRegionEditing) return;
+
+      if (
+        !(
+          active === 'design' &&
+          selected === 'drawing' &&
+          value.value.startsWith('ink:')
+        )
+      ) {
+        setActive('design');
+        setSelected(
+          value.kind === 'text'
+            ? 'text'
+            : value.kind === 'shape'
+              ? 'shape'
+              : 'sticker'
+        );
+      }
+
+      setSidebarOpen(true);
+      setToolboxCollapsed(false);
+    } else if (!value) {
+      lastCreativeSelection.current = null;
+    }
   };
   const [canvasSize, setCanvasSize] = useState({ width: 1024, height: 1024 });
   const [geminiOpen, setGeminiOpen] = useState(false);
   const [projectRefresh, setProjectRefresh] = useState(0);
   const [fileName, setFileName] = useState('Chưa có ảnh');
   const [edits, setEdits] = useState<Edits>(initial);
+
+  useEffect(() => {
+    setSelectionRegion(null);
+    setMaskData(null);
+  }, [
+    projectId,
+    projectRefresh,
+    edits.ratio,
+    canvasSize.width,
+    canvasSize.height
+  ]);
+
   const [textItems] = useState<
     (PositionedItem & { text: string })[]
   >([]);
@@ -637,6 +720,52 @@ export default function EditorPage() {
     };
     img.onerror = () => { setBusy(false); setStatus('Không đọc được ảnh để xuất; kiểm tra Cloudinary CORS.'); }; img.src = image;
   };
+  const handleExportMask = async () => {
+    if (
+      !maskData ||
+      !projectReady ||
+      assetBusy ||
+      projectBusy ||
+      maskExportBusy
+    ) return;
+
+    setMaskExportBusy(true);
+    setStatus('Đang xuất mặt nạ...');
+
+    try {
+      const source = await layersBridgeRef.current.renderPng();
+      const bitmap = await createImageBitmap(source);
+
+      try {
+        const blob = await exportMaskPng(
+          maskData,
+          bitmap.width,
+          bitmap.height
+        );
+
+        const url = URL.createObjectURL(blob);
+        const anchor = document.createElement('a');
+
+        anchor.href = url;
+        anchor.download = `mask-${projectId}.png`;
+
+        anchor.click();
+
+        window.setTimeout(() => {
+          URL.revokeObjectURL(url);
+        }, 1000);
+
+        setStatus('Đã xuất mặt nạ PNG về máy.');
+      } finally {
+        bitmap.close();
+      }
+    } catch (error) {
+      console.error('Mask export failed', error);
+      setStatus('Không thể xuất mặt nạ. Vui lòng thử lại.');
+    } finally {
+      setMaskExportBusy(false);
+    }
+  };
   const handleTool = (id: string) => {
     setSelected(id);
     if (id === 'add-image') { if (window.innerWidth > 760) setLayersOpen(true); layersBridgeRef.current.pickImage(); setStatus('Chọn ảnh để chèn lên ảnh chính. Các ảnh vẫn là layer chỉnh được.'); return; }
@@ -699,7 +828,54 @@ export default function EditorPage() {
                 <p className="v44-empty-hint">Ảnh chính luôn phủ đúng khung cắt; không thay đổi kích thước canvas riêng.</p>}
             </div>}
           </div>}
-          {active === 'design' && selected === 'drawing' && <InkControls settings={inkSettings} onChange={setInkSettings} disabled={!projectReady || !image || assetBusy || projectBusy} />}
+          {active === 'design' && selected === 'drawing' && (
+            <DrawingTool
+              settings={inkSettings}
+              onDrawingChange={setInkSettings}
+              disabled={!projectReady || !image || assetBusy || projectBusy}
+            />
+          )}
+          {active === 'design' && selected === 'n2-selection' && (
+            <SelectionTool
+              mode={regionMode}
+              region={selectionRegion}
+              disabled={!projectReady || !image || assetBusy || projectBusy}
+              onModeChange={setRegionMode}
+              onSelectionChange={setSelectionRegion}
+            />
+          )}
+          {active === 'design' && selected === 'n2-mask' && (
+            <MaskTool
+              settings={maskSettings}
+              hasMask={maskData !== null}
+              hasSelection={selectionRegion !== null}
+              disabled={
+                !projectReady ||
+                !image ||
+                assetBusy ||
+                projectBusy ||
+                maskExportBusy
+              }
+              onChange={setMaskSettings}
+              onUseSelection={() => {
+                if (!selectionRegion) return;
+
+                setMaskData(maskFromSelection(selectionRegion));
+                setStatus('Đã tạo mặt nạ từ vùng chọn.');
+              }}
+              onInvert={() => {
+                setMaskData(current =>
+                  current ? invertMask(current) : null
+                );
+                setStatus('Đã đảo mặt nạ.');
+              }}
+              onClear={() => {
+                setMaskData(null);
+                setStatus('Đã đặt lại mặt nạ.');
+              }}
+              onExport={() => void handleExportMask()}
+            />
+          )}
           {active === 'design' && selected === 'assets' && projectReady && <AssetLibrary projectId={projectId} disabled={assetBusy || projectBusy} onUpload={() => layersBridgeRef.current.pickImage()} onAdd={asset => layersBridgeRef.current.addExistingImage?.(asset)} />}
           {active === 'design' && selected === 'add-image' && (
             <div className="lv3-settings">
@@ -837,6 +1013,7 @@ export default function EditorPage() {
           )}
 
           {active === 'design' &&
+            !isRegionEditing &&
             selectedCreativeLayer?.kind === 'shape' &&
             (
               readInk(selectedCreativeLayer.value) ||
@@ -901,7 +1078,7 @@ export default function EditorPage() {
         </section>
         <section className="lv3-center">
           <div className="lv3-canvas-toolbar"><div className="lv3-toolbar-label"><Move size={16} /> Không gian chỉnh sửa</div><div className="lv3-toolbar-tools"><button type="button" aria-pressed={!toolboxCollapsed} onClick={() => { setToolboxCollapsed(v => !v); if (window.innerWidth <= 760) setLayersOpen(false); }}><SlidersHorizontal size={16} />{toolboxCollapsed ? 'Công cụ' : 'Ẩn công cụ'}</button><button type="button" onClick={() => { setLayersOpen(v => !v); if (window.innerWidth <= 760) setToolboxCollapsed(true); }}><Layers3 size={16} />{layersOpen ? 'Ẩn lớp' : 'Các lớp'}</button><button onClick={() => inputRef.current?.click()}><FolderOpen size={16} /> Mở ảnh</button></div></div>
-          {active === 'design' && selectedCreativeLayer?.kind === 'text' && (
+          {active === 'design' && !isRegionEditing && selectedCreativeLayer?.kind === 'text' && (
             <div className="v44-text-properties n2-context-toolbar n2-text-toolbar">
               <label className="n2-font-select">
                 Font chữ
@@ -986,6 +1163,7 @@ export default function EditorPage() {
             </div>
           )}
           {active === 'design' &&
+            !isRegionEditing &&
             selectedCreativeLayer?.kind === 'shape' &&
             !readInk(selectedCreativeLayer.value) &&
             !readFaceSticker(selectedCreativeLayer.value) && (
@@ -1033,7 +1211,7 @@ export default function EditorPage() {
                 </label>
               </div>
             )}
-          {active === 'design' && selectedCreativeLayer?.kind === 'sticker' && (
+          {active === 'design' && !isRegionEditing && selectedCreativeLayer?.kind === 'sticker' && (
             <div className="v44-text-properties n2-context-toolbar n2-sticker-toolbar">
               <label>
                 Sticker
@@ -1165,7 +1343,26 @@ export default function EditorPage() {
           <div className="lv3-canvas-space n1-with-layers">
             {projectReady && <LayersWorkspace projectId={projectId} ready={projectReady} originalAssetId={activeAssetId} originalUrl={image}
               originalName={fileName} makeupPreview={(selected === 'n4-makeup' || selected === 'face-slim') && makeupPreview?.assetId === activeAssetId ? makeupPreview : null} canvasWidth={canvasSize.width} canvasHeight={canvasSize.height}
-              sourceDocument={projectState} active={true} panelOpen={layersOpen} onRequestOriginalImage={() => inputRef.current?.click()} layerBridgeRef={layersBridgeRef} onZoomChange={next => setEdits(v => ({ ...v, zoom: next }))} onStatus={setStatus} projectName={projectName} ratio={edits.ratio} cropMode={active === 'edit' && selected === 'crop'} cropControlsHost={toolboxCollapsed ? null : cropControlsHost} drawingSettings={active === 'design' && selected === 'drawing' && inkSettings.enabled ? inkSettings : null} faceStickerDraft={selected === 'face-sticker' ? faceStickerDraft : null} selectionMode={selected === 'n4-removeObject'} onSelectionHost={setSelectionHost} onCropClose={() => setSelected('move')} onCropRatioChange={ratio => setEdits(v => v.ratio === ratio ? v : { ...v, ratio })} zoom={edits.zoom} exportCommand={exportCommand} historyCommand={historyCommand} frameCommand={frameCommand} backgroundCommand={backgroundCommand} groupFilterCommand={groupFilterCommand} onHistoryAvailability={(canUndo, canRedo) => { setLayerCanUndo(canUndo); setLayerCanRedo(canRedo); }}
+              sourceDocument={projectState} active={true} panelOpen={layersOpen} onRequestOriginalImage={() => inputRef.current?.click()} layerBridgeRef={layersBridgeRef} onZoomChange={next => setEdits(v => ({ ...v, zoom: next }))} onStatus={setStatus} projectName={projectName} ratio={edits.ratio} cropMode={active === 'edit' && selected === 'crop'} cropControlsHost={toolboxCollapsed ? null : cropControlsHost} drawingSettings={active === 'design' && selected === 'drawing' && inkSettings.enabled ? inkSettings : null} faceStickerDraft={selected === 'face-sticker' ? faceStickerDraft : null} maskOverlay={
+                active === 'design' && selected === 'n2-mask'
+                  ? {
+                    settings: maskSettings,
+                    mask: maskData,
+                    disabled:
+                      !projectReady ||
+                      !image ||
+                      assetBusy ||
+                      projectBusy ||
+                      maskExportBusy,
+                    onStroke: stroke => {
+                      setMaskData(current =>
+                        addMaskStroke(current, stroke)
+                      );
+                    }
+                  }
+                  : undefined
+              }
+              selectionMode={selected === 'n4-removeObject'} onSelectionHost={setSelectionHost} onCropClose={() => setSelected('move')} onCropRatioChange={ratio => setEdits(v => v.ratio === ratio ? v : { ...v, ratio })} zoom={edits.zoom} exportCommand={exportCommand} historyCommand={historyCommand} frameCommand={frameCommand} backgroundCommand={backgroundCommand} groupFilterCommand={groupFilterCommand} onHistoryAvailability={(canUndo, canRedo) => { setLayerCanUndo(canUndo); setLayerCanRedo(canRedo); }}
               editCommand={layerCommand} creativeCommand={creativeCommand} creativeEditCommand={creativeEditCommand} imageLayerEditCommand={imageLayerEditCommand} onSelectCreativeLayer={handleCreativeSelection} onSelectImageLayer={handleImageLayerSelection} onSelectBackground={setBackgroundSelection} onSelectGroupFilter={filter => setEdits(v => v.preset === filter ? v : { ...v, preset: filter })}
               onSelectImageEdits={(v, asset) => { setEdits(old => ({ ...old, ...v } as Edits)); if (asset) { setActiveAssetId(asset.assetId); setImage(asset.url); setFileName(asset.name); } }} />}
             {!projectReady && (image ? (

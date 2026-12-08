@@ -6,7 +6,7 @@ import { assetApi } from '../services/assetApi';
 import { editorStateApi } from '../services/editorStateApi';
 import './layers-workspace.css';
 import { shapePath } from './shape-path-v6';
-import { photoFilter, readInk, inkPath, makeInk, inkHit } from './creative-geometry';
+import { photoFilter, readInk, inkPath, makeInk, eraseInkSegments } from './creative-geometry';
 import type { InkPoint, InkSettings } from './creative-geometry';
 import InkOverlay from './InkOverlay';
 import { placeStickers, readFaceSticker } from './face-sticker-geometry';
@@ -30,6 +30,20 @@ import {
   type ResizeCorner,
   type TransformBox
 } from '../features/editor/creative/transform-geometry';
+import SelectionOverlay from '../features/editor/creative/selection/SelectionOverlay';
+import MaskOverlay from '../features/editor/creative/mask/MaskOverlay';
+
+import type { MaskSettings } from '../features/editor/creative/mask/MaskTool';
+
+import type {
+  MaskData,
+  MaskStroke
+} from '../features/editor/creative/mask/mask-geometry';
+
+import type {
+  SelectionMode,
+  SelectionRegion
+} from '../features/editor/creative/selection/selection-geometry';
 
 import TransformControls from '../features/editor/creative/TransformControls';
 export type ImageLayer = {
@@ -132,6 +146,18 @@ function wrapCreativeLines(ctx: CanvasRenderingContext2D, text: string, maxWidth
 }
 
 export default function LayersWorkspace(props: {
+  regionSelection?: {
+    mode: SelectionMode;
+    region: SelectionRegion | null;
+    onChange: (region: SelectionRegion | null) => void;
+    disabled?: boolean;
+  };
+  maskOverlay?: {
+    settings: MaskSettings;
+    mask: MaskData | null;
+    onStroke: (stroke: MaskStroke) => void;
+    disabled?: boolean;
+  };
   projectId: number; ready: boolean; originalAssetId: number | null; originalUrl: string | null; originalName: string; makeupPreview?: { assetId: number; url: string } | null; canvasWidth: number; canvasHeight: number; sourceDocument: Record<string, unknown> | null; active: boolean; panelOpen: boolean; onRequestOriginalImage: () => void; onStatus: (message: string) => void; projectName: string; ratio: string; cropMode: boolean; cropControlsHost: HTMLDivElement | null; drawingSettings: InkSettings | null; faceStickerDraft: FaceDraft | null; selectionMode: boolean; onSelectionHost: (node: HTMLDivElement | null) => void; onCropClose: () => void; onCropRatioChange: (ratio: string) => void; zoom: number; exportCommand: number; historyCommand: { seq: number; action: 'undo' | 'redo' } | null; frameCommand: { seq: number; frame: string } | null; backgroundCommand: { seq: number; type: 'transparent' | 'color' | 'image'; color?: string } | null; groupFilterCommand: { seq: number; filter: string } | null; onHistoryAvailability: (undo: boolean, redo: boolean) => void; onZoomChange: (zoom: number) => void; layerBridgeRef: { current: N5LayerBridge }; editCommand: { seq: number; patch: object } | null; creativeCommand: { seq: number; kind: 'text' | 'sticker' | 'shape'; value: string; fontFamily?: string } | null; creativeEditCommand: { seq: number; id: string; patch: Partial<CreativeLayer> } | null; imageLayerEditCommand: { seq: number; id: string; patch: Partial<ImageLayer> } | null; onSelectImageLayer: (value: { id: string; name: string; width: number; opacity: number; locked: boolean; isBase: boolean } | null) => void; onSelectCreativeLayer: (value: ({
     id: string;
     kind: 'text' | 'sticker' | 'shape';
@@ -1279,7 +1305,77 @@ export default function LayersWorkspace(props: {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [exportCommand]);
   const addInk = (points: InkPoint[], width: number) => { if (!drawingSettings || !hydrated) return; const g = makeInk(points, drawingSettings.width, width, aspect); if (!g) return; const ranks = new Map(stack.map((e, i) => [e.layer.id, i])); const l: CreativeLayer = { ...g, id: `ink-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`, kind: 'shape', name: 'Nét vẽ', color: drawingSettings.color, rotation: 0, fontSize: 42, visible: true, locked: false, opacity: drawingSettings.opacity * (drawingSettings.tool === 'highlighter' ? .35 : 1), z: stack.length }; recordHistory('ink-' + l.id); setLayers(v => v.map(x => ({ ...x, z: ranks.get(x.id) ?? x.z }))); setCreative(v => [...v.map(x => ({ ...x, z: ranks.get(x.id) ?? x.z })), l]); setSelected(null); setCreativeSelected(l.id); };
-  const eraseInk = (points: InkPoint[], width: number) => { if (!drawingSettings) return; const radius = drawingSettings.width / 2 / width * 100; const hit = new Set(creative.filter(l => l.visible && !l.locked && points.some(p => inkHit(l, p, aspect, radius))).map(l => l.id)); if (!hit.size) return; recordHistory('ink-erase-' + Date.now()); setCreative(v => v.filter(l => !hit.has(l.id))); setCreativeSelected(v => v && hit.has(v) ? null : v); };
+  const eraseInk = (points: InkPoint[], width: number) => {
+    if (!drawingSettings || !hydrated || width <= 0) return;
+
+    const radius = drawingSettings.width / 2 / width * 100;
+
+    const replacements = new Map<string, CreativeLayer[]>();
+
+    for (const layer of creative) {
+      if (!layer.visible || layer.locked) continue;
+
+      const parts = eraseInkSegments(
+        layer,
+        points,
+        aspect,
+        radius
+      );
+
+      if (parts === null) continue;
+
+      replacements.set(
+        layer.id,
+        parts.map((value, index) => ({
+          ...layer,
+          id: index === 0
+            ? layer.id
+            : `ink-${Date.now()}-${Math.random().toString(36).slice(2, 9)}`,
+          value
+        }))
+      );
+    }
+
+    if (!replacements.size) return;
+
+    const ranks = new Map<string, number>();
+
+    let z = 0;
+
+    for (const entry of stack) {
+      const parts = replacements.get(entry.layer.id);
+
+      if (parts !== undefined) {
+        for (const part of parts) {
+          ranks.set(part.id, z++);
+        }
+      } else {
+        ranks.set(entry.layer.id, z++);
+      }
+    }
+
+    recordHistory('ink-erase-' + Date.now());
+
+    setLayers(items => items.map(layer => ({
+      ...layer,
+      z: ranks.get(layer.id)
+    })));
+
+    setCreative(items => items.flatMap(layer =>
+      (replacements.get(layer.id) ?? [layer]).map(part => ({
+        ...part,
+        z: ranks.get(part.id)
+      }))
+    ));
+
+    setCreativeSelected(id =>
+      id && replacements.get(id)?.length === 0
+        ? null
+        : id
+    );
+
+    onStatus('Đã tẩy phần nét vẽ được chọn.');
+  };
   const cropReady = Boolean(cropMode && primaryPhoto && nativePixels && hasBasePhoto(primaryPhoto) && !primaryPhoto.locked && isQuarterTurn(primaryPhoto.rotation));
   return <>
     <input type="file" ref={fileRef} accept="image/png,image/jpeg,image/webp" hidden onChange={e => void addFile(e)} />
@@ -1357,7 +1453,25 @@ export default function LayersWorkspace(props: {
           {drawingSettings && layers.length > 0 && !spaceHeld && <InkOverlay settings={drawingSettings} aspect={aspect} onStroke={addInk} onErase={eraseInk} />}
         </div>
 
-        {current && current.visible && !current.locked && !hasBasePhoto(current) && !spaceHeld && !drawingSettings && (
+        {props.regionSelection && layers.length > 0 && !spaceHeld && (
+          <SelectionOverlay
+            mode={props.regionSelection.mode}
+            region={props.regionSelection.region}
+            onChange={props.regionSelection.onChange}
+            disabled={props.regionSelection.disabled}
+          />
+        )}
+
+        {props.maskOverlay && layers.length > 0 && !spaceHeld && (
+          <MaskOverlay
+            settings={props.maskOverlay.settings}
+            mask={props.maskOverlay.mask}
+            onStroke={props.maskOverlay.onStroke}
+            disabled={props.maskOverlay.disabled}
+          />
+        )}
+
+        {current && current.visible && !current.locked && !hasBasePhoto(current) && !spaceHeld && !drawingSettings && !props.regionSelection && !props.maskOverlay && (
           <TransformControls
             key={current.id}
             stageRef={stageRef}
@@ -1378,7 +1492,7 @@ export default function LayersWorkspace(props: {
           />
         )}
 
-        {currentCreative && currentCreative.visible && !currentCreative.locked && !spaceHeld && !drawingSettings && editingInline !== currentCreative.id && (
+        {currentCreative && currentCreative.visible && !currentCreative.locked && !spaceHeld && !drawingSettings && !props.regionSelection && !props.maskOverlay && editingInline !== currentCreative.id && (
           <TransformControls
             key={currentCreative.id}
             stageRef={stageRef}

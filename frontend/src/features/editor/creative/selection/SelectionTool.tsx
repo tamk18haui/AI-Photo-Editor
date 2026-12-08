@@ -1,98 +1,144 @@
+import {
+  Square,
+  Circle,
+  Lasso,
+  Repeat2,
+  X
+} from 'lucide-react';
 
-import { useLayerStore } from '../../store/layerStore';
+import type {
+  SelectionMode,
+  SelectionRegion
+} from './selection-geometry';
+
+import {
+  invertSelection,
+  selectionBounds
+} from './selection-geometry';
+
+import './selection-tool.css';
 
 interface SelectionToolProps {
-  onSelectionChange?: (layerId: string | null) => void;
+  mode: SelectionMode;
+  region: SelectionRegion | null;
+  disabled?: boolean;
+  onModeChange: (mode: SelectionMode) => void;
+  onSelectionChange: (region: SelectionRegion | null) => void;
 }
 
-const layerTypeLabels: Record<string, string> = {
-  image: 'Ảnh',
-  text: 'Văn bản',
-  shape: 'Hình khối',
-  sticker: 'Sticker',
-  drawing: 'Nét vẽ',
-};
+const tools = [
+  {
+    id: 'rectangle',
+    name: 'Hình chữ nhật',
+    icon: Square
+  },
+  {
+    id: 'ellipse',
+    name: 'Hình elip',
+    icon: Circle
+  },
+  {
+    id: 'lasso',
+    name: 'Vùng tự do',
+    icon: Lasso
+  }
+] as const;
 
 export default function SelectionTool({
-  onSelectionChange,
+  mode,
+  region,
+  disabled = false,
+  onModeChange,
+  onSelectionChange
 }: SelectionToolProps) {
-  const layers = useLayerStore((state) => state.layers);
-  const selectedLayerId = useLayerStore(
-    (state) => state.selectedLayerId,
-  );
-  const selectLayer = useLayerStore((state) => state.selectLayer);
-
-  const handleSelect = (layerId: string | null) => {
-    selectLayer(layerId);
-    onSelectionChange?.(layerId);
-  };
-
-  const selectedLayer = layers.find(
-    (layer) => layer.id === selectedLayerId,
-  );
+  const bounds = region
+    ? selectionBounds(region.points)
+    : null;
 
   return (
-    <section className="selection-tool">
-      <h3>Chọn đối tượng</h3>
+    <fieldset
+      className="n2-selection-tool"
+      disabled={disabled}
+      style={{
+        border: 0,
+        padding: 0,
+        margin: 0,
+        minWidth: 0
+      }}
+    >
+      <h3>Công cụ chọn vùng</h3>
 
-      <p>
-        {selectedLayer
-          ? `Đang chọn: ${selectedLayer.name}`
-          : 'Chưa chọn đối tượng'}
+      <label>Kiểu vùng chọn</label>
+
+      <div className="n2-selection-tools">
+        {tools.map(({ id, name, icon: Icon }) => (
+          <button
+            key={id}
+            type="button"
+            title={name}
+            aria-pressed={mode === id}
+            className={mode === id ? 'active' : ''}
+            onClick={() => onModeChange(id)}
+          >
+            <Icon size={20} />
+            <span>{name}</span>
+          </button>
+        ))}
+      </div>
+
+      <p className="n2-selection-hint">
+        Kéo chuột trên ảnh để tạo vùng chọn.
       </p>
 
-      {layers.length === 0 ? (
-        <p>Chưa có đối tượng để chọn.</p>
-      ) : (
-        <div>
-          <label htmlFor="selection-layer">Đối tượng</label>
+      <div className="n2-selection-info">
+        <strong>Thông tin vùng chọn</strong>
 
-          <select
-            id="selection-layer"
-            value={selectedLayerId ?? ''}
-            onChange={(event) =>
-              handleSelect(event.target.value || null)
+        {region && bounds ? (
+          <>
+            <span>
+              Chiều rộng: {(bounds.width * 100).toFixed(1)}%
+            </span>
+
+            <span>
+              Chiều cao: {(bounds.height * 100).toFixed(1)}%
+            </span>
+
+            <span>
+              Trạng thái: {
+                region.inverted
+                  ? 'Đã đảo vùng chọn'
+                  : 'Đang chọn vùng'
+              }
+            </span>
+          </>
+        ) : (
+          <span>Chưa có vùng chọn</span>
+        )}
+      </div>
+
+      <div className="n2-selection-actions">
+        <button
+          type="button"
+          disabled={!region}
+          onClick={() => {
+            if (region) {
+              onSelectionChange(invertSelection(region));
             }
-          >
-            <option value="">-- Bỏ chọn --</option>
+          }}
+        >
+          <Repeat2 size={16} />
+          Đảo vùng chọn
+        </button>
 
-            {layers.map((layer) => (
-              <option key={layer.id} value={layer.id}>
-                {layer.name} ({layerTypeLabels[layer.type] ?? layer.type})
-                {layer.locked ? ' - Đã khóa' : ''}
-                {!layer.visible ? ' - Đang ẩn' : ''}
-              </option>
-            ))}
-          </select>
-        </div>
-      )}
-
-      {selectedLayer && (
-        <div>
-          <p>
-            <strong>Tên:</strong> {selectedLayer.name}
-          </p>
-          <p>
-            <strong>Loại:</strong>{' '}
-            {layerTypeLabels[selectedLayer.type] ?? selectedLayer.type}
-          </p>
-          <p>
-            <strong>Trạng thái:</strong>{' '}
-            {selectedLayer.visible ? 'Đang hiện' : 'Đang ẩn'}
-          </p>
-          <p>
-            <strong>Khóa:</strong>{' '}
-            {selectedLayer.locked ? 'Có' : 'Không'}
-          </p>
-
-          <button
-            type="button"
-            onClick={() => handleSelect(null)}
-          >
-            Bỏ chọn đối tượng
-          </button>
-        </div>
-      )}
-    </section>
+        <button
+          type="button"
+          disabled={!region}
+          onClick={() => onSelectionChange(null)}
+        >
+          <X size={16} />
+          Hủy vùng chọn
+        </button>
+      </div>
+    </fieldset>
   );
 }
