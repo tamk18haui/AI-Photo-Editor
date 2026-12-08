@@ -41,6 +41,13 @@ export function createSelection(
 ): SelectionRegion | null {
   if (points.length < 2) return null;
 
+  if (points.some(point =>
+    !Number.isFinite(point.x) ||
+    !Number.isFinite(point.y)
+  )) {
+    return null;
+  }
+
   const normalized = points.map(clampPoint);
 
   const bounds = selectionBounds(normalized);
@@ -58,15 +65,15 @@ export function createSelection(
     points: mode === 'lasso'
       ? normalized
       : [
-          {
-            x: bounds.x,
-            y: bounds.y
-          },
-          {
-            x: bounds.x + bounds.width,
-            y: bounds.y + bounds.height
-          }
-        ],
+        {
+          x: bounds.x,
+          y: bounds.y
+        },
+        {
+          x: bounds.x + bounds.width,
+          y: bounds.y + bounds.height
+        }
+      ],
     inverted: false
   };
 }

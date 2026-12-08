@@ -87,7 +87,9 @@ export default function SelectionTool({
       </div>
 
       <p className="n2-selection-hint">
-        Kéo chuột trên ảnh để tạo vùng chọn.
+        {mode === 'lasso'
+          ? 'Giữ chuột và vẽ đường bao quanh vùng cần chọn.'
+          : 'Nhấn giữ và kéo chuột trên ảnh để tạo vùng chọn.'}
       </p>
 
       <div className="n2-selection-info">
@@ -95,6 +97,9 @@ export default function SelectionTool({
 
         {region && bounds ? (
           <>
+            <span>
+              Kiểu vùng: {tools.find(tool => tool.id === region.mode)?.name}
+            </span>
             <span>
               Chiều rộng: {(bounds.width * 100).toFixed(1)}%
             </span>

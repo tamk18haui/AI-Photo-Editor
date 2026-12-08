@@ -131,15 +131,19 @@ export default function SelectionOverlay({
     active.current = null;
     setDraft(null);
 
-    if (!disabled) {
+    if (!disabled && next) {
   onChange(next);
 }
   };
 
-  const cancelSelection = () => {
-    active.current = null;
-    setDraft(null);
-  };
+  const cancelSelection = (
+  e: PointerEvent<SVGSVGElement>
+) => {
+  if (active.current?.id !== e.pointerId) return;
+
+  active.current = null;
+  setDraft(null);
+};
 
   const displayedRegion = draft
     ? createSelection(active.current?.mode ?? mode, draft)

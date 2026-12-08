@@ -32,7 +32,10 @@ import {
 } from '../features/editor/creative/transform-geometry';
 import SelectionOverlay from '../features/editor/creative/selection/SelectionOverlay';
 import MaskOverlay from '../features/editor/creative/mask/MaskOverlay';
-
+import { exportSourceMaskPng } from '../features/editor/creative/mask/mask-source-geometry';
+import type { FaceData } from '../services/n4LocalAiApi';
+import FaceSelectionOverlay from './FaceSelectionOverlay';
+import { createFaceSelectionBoxes } from './face-selection-geometry';
 import type { MaskSettings } from '../features/editor/creative/mask/MaskTool';
 
 import type {
@@ -59,6 +62,16 @@ export type N5LayerBridge = {
   prepare: () => Promise<void>;
   resume: () => void;
   renderPng: () => Promise<Blob>;
+  getMaskSourceKey?: () => string | null;
+  exportSourceMask?: (mask: MaskData, expectedKey: string) => Promise<{
+  blob: Blob;
+  projectId: number;
+  assetId: number;
+  layerId: string;
+  width: number;
+  height: number;
+  sourceKey: string;
+}>;
   pickImage: () => void;
   addFaceStickers?: (draft: FaceDraft) => boolean;
   addExistingImage?: (a: { assetId: number; url: string; originalFileName?: string | null; projectId: number }) => void;
@@ -152,6 +165,14 @@ export default function LayersWorkspace(props: {
     onChange: (region: SelectionRegion | null) => void;
     disabled?: boolean;
   };
+  makeupFaceSelection?: {
+    assetId: number;
+    layerId: string;
+    faces: FaceData[];
+    selectedFaceIndex: number | null;
+    disabled: boolean;
+    onSelect: (faceIndex: number) => void;
+  } | null;
   maskOverlay?: {
     settings: MaskSettings;
     mask: MaskData | null;
@@ -189,6 +210,15 @@ export default function LayersWorkspace(props: {
   const [editingInline, setEditingInline] = useState<string | null>(null);
   const inlineRef = useRef<HTMLTextAreaElement>(null);
   const [pan, setPan] = useState({ x: 0, y: 0 });
+  const makeupPreviousView = useRef<{
+    zoom: number;
+    pan: { x: number; y: number };
+  } | null>(null);
+  const lastMakeupFace = useRef<{
+    assetId: number;
+    layerId: string;
+    faceIndex: number;
+  } | null>(null);
   const panning = useRef<{ x: number; y: number; panX: number; panY: number } | null>(null);
   const spaceDown = useRef(false);
   const [spaceHeld, setSpaceHeld] = useState(false);
@@ -816,6 +846,61 @@ export default function LayersWorkspace(props: {
     return placeStickers(draft, current, aspect, hasBasePhoto(current));
   };
   const facePlacements = facePlacementFor(faceStickerDraft);
+  const makeupSelection = props.makeupFaceSelection;
+
+  const makeupSourceUrl = makeupSelection && current
+    && current.id === makeupSelection.layerId
+    && current.assetId === makeupSelection.assetId
+    && current.visible && !current.locked
+    ? current.url : null;
+
+  const [makeupImageSize, setMakeupImageSize] = useState<{
+    url: string;
+    width: number;
+    height: number;
+  } | null>(null);
+
+  useEffect(() => {
+    setMakeupImageSize(null);
+    if (!makeupSourceUrl) return;
+
+    let cancelled = false;
+    const img = new window.Image();
+
+    img.onload = () => {
+      if (cancelled) return;
+      setMakeupImageSize({
+        url: makeupSourceUrl,
+        width: img.naturalWidth,
+        height: img.naturalHeight
+      });
+    };
+
+    img.onerror = () => {
+      if (!cancelled) setMakeupImageSize(null);
+    };
+
+    img.src = makeupSourceUrl;
+
+    return () => {
+      cancelled = true;
+      img.onload = null;
+      img.onerror = null;
+    };
+  }, [makeupSourceUrl]);
+
+  const makeupFaceBoxes = hydrated && ready && makeupSelection
+    && current && makeupSourceUrl && makeupImageSize
+    && makeupImageSize.url === makeupSourceUrl
+    ? createFaceSelectionBoxes(
+      makeupSelection.faces,
+      current,
+      makeupImageSize.width,
+      makeupImageSize.height,
+      aspect,
+      hasBasePhoto(current)
+    )
+    : [];
   const addFaceStickers = (draft: FaceDraft) => {
     const placements = facePlacementFor(draft); if (!placements.length) return false;
     const ranks = new Map(stack.map((entry, i) => [entry.layer.id, i]));
@@ -825,7 +910,92 @@ export default function LayersWorkspace(props: {
     setCreative(v => [...v.map(l => ({ ...l, z: ranks.get(l.id) ?? l.z })), ...next]);
     onStatus(`Đã thêm ${next.length} hiệu ứng khuôn mặt.`); return true;
   };
+  const getMaskSourceKey = (): string | null => {
+    if (
+      !hydrated ||
+      !ready ||
+      !current ||
+      current.locked ||
+      !current.visible ||
+      !current.assetId ||
+      !current.url ||
+      current.url.startsWith('blob:')
+    ) {
+      return null;
+    }
+
+    return JSON.stringify([
+      projectId,
+      current.id,
+      current.assetId,
+      current.url,
+      current.x,
+      current.y,
+      current.width,
+      current.rotation ?? 0,
+      current.flipped ?? false,
+      current.cropX ?? .5,
+      current.cropY ?? .5,
+      current.cropZoom ?? 1,
+      current.cropRatio,
+      aspect,
+      hasBasePhoto(current)
+    ]);
+  };
+    const exportSourceMask = async (
+    mask: MaskData,
+    expectedKey: string
+  ) => {
+    const sourceKey = getMaskSourceKey();
+
+    if (!current || !sourceKey || sourceKey !== expectedKey) {
+      throw new Error('Layer ảnh đã thay đổi hoặc không khả dụng.');
+    }
+
+    const photo = { ...current };
+    const sourceAspect = aspect;
+    const isBase = hasBasePhoto(current);
+
+    const image = await loadImage(photo.url);
+
+    if (
+      isBase &&
+      (
+        nativePixels?.width !== image.naturalWidth ||
+        nativePixels?.height !== image.naturalHeight
+      )
+    ) {
+      throw new Error('Kích thước ảnh nguồn chưa đồng bộ.');
+    }
+
+    const blob = await exportSourceMaskPng(
+      mask,
+      photo,
+      image.naturalWidth,
+      image.naturalHeight,
+      sourceAspect,
+      isBase
+    );
+
+    if (
+      layerBridgeRef.current.getMaskSourceKey?.() !== sourceKey
+    ) {
+      throw new Error('Layer ảnh đã thay đổi trong khi xuất Mask.');
+    }
+
+    return {
+      blob,
+      projectId,
+      assetId: photo.assetId,
+      layerId: photo.id,
+      width: image.naturalWidth,
+      height: image.naturalHeight,
+      sourceKey
+    };
+  };
   layerBridgeRef.current = {
+    getMaskSourceKey,
+    exportSourceMask,
     addFaceStickers, flush: flushLayers, prepare: async () => { suspended.current = true; await flushLayers(); }, resume: () => { suspended.current = false; }, renderPng: () => exportPng(false), pickImage: () => fileRef.current?.click(), pickBackground: () => backgroundRef.current?.click(), applyCommands: applyN5Commands,
     addExistingImage: a => { if (!hydrated || !ready || a.projectId !== projectId) return; const l = newLayer({ assetId: a.assetId, url: a.url, originalFileName: a.originalFileName ?? null }, layers.length ? 50 : 100); recordHistory('library-' + Date.now()); const ranks = new Map(stack.map((e, i) => [e.layer.id, i])); l.z = stack.length; setLayers(v => [...v.map(x => ({ ...x, z: ranks.get(x.id) ?? x.z })), l]); setCreative(v => v.map(x => ({ ...x, z: ranks.get(x.id) ?? x.z }))); selectImage(l); onStatus('Đã thêm ảnh từ thư viện.'); },
     replaceExistingImage: (a, sourceId, layerId) => { if (!hydrated || a.projectId !== projectId || !current || current.locked || !current.visible || current.assetId !== sourceId || current.id !== layerId) return false; const l = { ...current, assetId: a.assetId, url: a.url, name: a.originalFileName ?? current.name }; recordHistory('face-reshape-' + Date.now()); setLayers(v => v.map(x => x.id === l.id ? l : x)); selectImage(l); return true; },
@@ -1127,6 +1297,109 @@ export default function LayersWorkspace(props: {
     if (!hasBasePhoto(primaryPhoto)) return { width: Math.max(1, canvasWidth || 1024), height: Math.max(1, Math.round((canvasWidth || 1024) / aspect)) };
     return cropOutput(nativePixels.width, nativePixels.height, aspect, primaryPhoto);
   })();
+  const focusMakeupFace = (faceIndex: number) => {
+    if (!makeupSelection || makeupSelection.disabled) return;
+
+    const box = makeupFaceBoxes.find(b => b.faceIndex === faceIndex);
+    const stage = stageRef.current;
+    const shell = stage?.closest<HTMLElement>('.n1-layer-stage-shell');
+
+    if (!box || !stage || !shell || zoom <= 0) return;
+
+    const rect = stage.getBoundingClientRect();
+    const shellRect = shell.getBoundingClientRect();
+
+    const baseWidth = rect.width / (zoom / 100);
+    const baseHeight = rect.height / (zoom / 100);
+
+    const left = Math.max(0, Math.min(...box.corners.map(p => p.x)));
+    const right = Math.min(1, Math.max(...box.corners.map(p => p.x)));
+    const top = Math.max(0, Math.min(...box.corners.map(p => p.y)));
+    const bottom = Math.min(1, Math.max(...box.corners.map(p => p.y)));
+
+    const faceWidth = (right - left) * baseWidth;
+    const faceHeight = (bottom - top) * baseHeight;
+
+    if (faceWidth <= 0 || faceHeight <= 0) return;
+
+    const centerX = (left + right) / 2;
+    const centerY = (top + bottom) / 2;
+
+    const nextZoom = Math.round(Math.min(
+      1600,
+      Math.max(100, Math.min(
+        shellRect.width * .6 / faceWidth,
+        shellRect.height * .6 / faceHeight
+      ) * 100)
+    ));
+
+    const scale = nextZoom / 100;
+
+    const stageCenterX = rect.left + rect.width / 2 - pan.x;
+    const stageCenterY = rect.top + rect.height / 2 - pan.y;
+
+    if (!makeupPreviousView.current) {
+      makeupPreviousView.current = { zoom, pan: { ...pan } };
+    }
+
+    setPan({
+      x: shellRect.left + shellRect.width / 2
+        - stageCenterX - (centerX - .5) * baseWidth * scale,
+      y: shellRect.top + shellRect.height / 2
+        - stageCenterY - (centerY - .5) * baseHeight * scale
+    });
+
+    onZoomChange(nextZoom);
+  };
+  useEffect(() => {
+    if (!makeupSelection || makeupSelection.selectedFaceIndex === null) {
+      lastMakeupFace.current = null;
+      return;
+    }
+
+    const faceIndex = makeupSelection.selectedFaceIndex;
+
+    if (!makeupFaceBoxes.some(b => b.faceIndex === faceIndex)) return;
+
+    const previous = lastMakeupFace.current;
+
+    lastMakeupFace.current = {
+      assetId: makeupSelection.assetId,
+      layerId: makeupSelection.layerId,
+      faceIndex
+    };
+
+    if (!previous || makeupSelection.disabled) return;
+
+    if (
+      previous.assetId === makeupSelection.assetId &&
+      previous.layerId === makeupSelection.layerId &&
+      previous.faceIndex !== faceIndex
+    ) {
+      focusMakeupFace(faceIndex);
+    }
+  });
+  useEffect(() => {
+    if (makeupSelection || !makeupPreviousView.current) return;
+
+    const previous = makeupPreviousView.current;
+    makeupPreviousView.current = null;
+    lastMakeupFace.current = null;
+
+    setPan(previous.pan);
+    onZoomChange(previous.zoom);
+  }, [makeupSelection, onZoomChange]);
+  const showFullMakeupImage = () => {
+    if (!makeupPreviousView.current) {
+      makeupPreviousView.current = {
+        zoom,
+        pan: { ...pan }
+      };
+    }
+
+    setPan({ x: 0, y: 0 });
+    onZoomChange(100);
+  };
   const zoomToNativePixels = () => {
     if (!nativePixels || !stageRef.current) { onStatus('Chưa đọc được pixel gốc để xem tỷ lệ 1:1.'); return; }
     const shownWidth = stageRef.current.getBoundingClientRect().width / (zoom / 100);
@@ -1385,6 +1658,15 @@ export default function LayersWorkspace(props: {
     {active && selectionMode && <div className="n5-selection-host" ref={onSelectionHost} />}
     {active && !selectionMode && (!cropMode || !primaryPhoto) && <div className={`n1-layer-stage-shell ${spaceHeld ? 'n1-pan-mode' : ''}`} onWheel={wheelZoom} onPointerDownCapture={startPan} onPointerMove={movePan} onPointerUp={() => { panning.current = null }} onPointerCancel={() => { panning.current = null }}>
       <div className="n1-native-resolution" role="status" aria-live="polite">
+        {makeupSelection && makeupFaceBoxes.length > 0 && (
+          <button
+            type="button"
+            onClick={showFullMakeupImage}
+            title="Quay lại góc nhìn toàn bộ ảnh"
+          >
+            Xem toàn bộ ảnh
+          </button>
+        )}
         {nativePixels && outputPixels ? <>
           <span>Ảnh chính: <strong>{nativePixels.width} × {nativePixels.height} px</strong>{lastUpscale && Number(lastUpscale.assetId) === primaryPhoto?.assetId && [2, 4].includes(Number(lastUpscale.scale)) ? ` · AI ×${Number(lastUpscale.scale)} đã áp dụng` : ''}</span>
           <span>Xuất PNG: <strong>{outputPixels.width} × {outputPixels.height} px</strong>{effectiveRatio !== 'Tự do' || (primaryPhoto?.cropZoom ?? 1) > 1 ? ' (đã crop)' : ''}</span>
@@ -1453,6 +1735,21 @@ export default function LayersWorkspace(props: {
           {drawingSettings && layers.length > 0 && !spaceHeld && <InkOverlay settings={drawingSettings} aspect={aspect} onStroke={addInk} onErase={eraseInk} />}
         </div>
 
+        {makeupSelection && makeupFaceBoxes.length > 0 && !spaceHeld && (
+          <FaceSelectionOverlay
+            boxes={makeupFaceBoxes}
+            aspect={aspect}
+            selectedFaceIndex={makeupSelection.selectedFaceIndex}
+            disabled={makeupSelection.disabled}
+            onSelect={faceIndex => {
+              if (faceIndex === makeupSelection.selectedFaceIndex) {
+                focusMakeupFace(faceIndex);
+              } else {
+                makeupSelection.onSelect(faceIndex);
+              }
+            }}
+          />
+        )}
         {props.regionSelection && layers.length > 0 && !spaceHeld && (
           <SelectionOverlay
             mode={props.regionSelection.mode}

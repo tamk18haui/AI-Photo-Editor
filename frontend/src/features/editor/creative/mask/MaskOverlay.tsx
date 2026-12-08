@@ -127,7 +127,7 @@ export default function MaskOverlay({
 
     const stroke: MaskStroke = {
       tool: settings.tool,
-      width: settings.width / rect.width,
+      width: Math.max(1, settings.width) / rect.width,
       points: [point]
     };
 
@@ -186,21 +186,21 @@ export default function MaskOverlay({
     const point = getPoint(e);
 
     if (point) {
-  const points = current.stroke.points;
-  const last = points[points.length - 1];
+      const points = current.stroke.points;
+      const last = points[points.length - 1];
 
-  if (
-    Math.hypot(
-      point.x - last.x,
-      point.y - last.y
-    ) > 0.000001
-  ) {
-    current.stroke = {
-      ...current.stroke,
-      points: [...points, point]
-    };
-  }
-}
+      if (
+        Math.hypot(
+          point.x - last.x,
+          point.y - last.y
+        ) > 0.000001
+      ) {
+        current.stroke = {
+          ...current.stroke,
+          points: [...points, point]
+        };
+      }
+    }
 
     active.current = null;
     setDraft(null);

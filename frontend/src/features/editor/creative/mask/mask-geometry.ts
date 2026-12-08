@@ -42,6 +42,17 @@ export function addMaskStroke(
   stroke: MaskStroke
 ): MaskData {
   const current = mask ?? createEmptyMask();
+  if (
+    !Number.isFinite(stroke.width) ||
+    stroke.width <= 0 ||
+    !stroke.points.length ||
+    stroke.points.some(point =>
+      !Number.isFinite(point.x) ||
+      !Number.isFinite(point.y)
+    )
+  ) {
+    return current;
+  }
 
   return {
     ...current,
@@ -107,7 +118,17 @@ export function drawMask(
   }
 
   for (const stroke of mask.strokes) {
-    if (!stroke.points.length) continue;
+    if (
+      !stroke.points.length ||
+      !Number.isFinite(stroke.width) ||
+      stroke.width <= 0 ||
+      stroke.points.some(point =>
+        !Number.isFinite(point.x) ||
+        !Number.isFinite(point.y)
+      )
+    ) {
+      continue;
+    }
 
     ctx.globalCompositeOperation =
       stroke.tool === 'eraser'
