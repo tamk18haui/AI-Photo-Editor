@@ -1,0 +1,168 @@
+.lv3-root .n2-text-formatting {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+  padding-bottom: 10px;
+  border-bottom: 1px solid #e3d9ee;
+}
+
+.lv3-root .n2-text-formatting label {
+  display: block;
+  font-size: 12px;
+  font-weight: 650;
+  color: #4e3e5c;
+}
+
+.lv3-root .n2-text-formatting .n5-choice {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+  margin: 0;
+}
+
+.lv3-root .n2-text-formatting button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  min-height: 34px;
+  padding: 6px;
+  border: 1px solid #ddd7e9;
+  border-radius: 7px;
+  background: #fff;
+  color: #3b3451;
+  cursor: pointer;
+  transition: background 0.15s, border-color 0.15s;
+}
+
+.lv3-root .n2-text-formatting button:hover:not(:disabled) {
+  background: #eee9ff;
+  border-color: #8b74dc;
+  color: #5940ba;
+}
+
+.lv3-root .n2-text-formatting button[aria-pressed="true"] {
+  background: #7654d5;
+  border-color: #7654d5;
+  color: #fff;
+}
+
+.lv3-root .n2-text-formatting button:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.lv3-root .n2-text-formatting button:focus-visible {
+  outline: 2px solid #7654d5;
+  outline-offset: 2px;
+}
+
+.lv3-root .n2-text-formatting button svg {
+  width: 16px;
+  height: 16px;
+}
+
+.lv3-root .n2-context-toolbar {
+  display: flex;
+  align-items: center;
+  flex-wrap: nowrap;
+  flex-shrink: 0;
+  gap: 14px;
+  min-width: 0;
+  margin: 0;
+  padding: 8px 12px;
+  border: 0;
+  border-bottom: 1px solid #e3d9ee;
+  border-radius: 0;
+  background: #fff;
+  overflow-x: auto;
+  scrollbar-width: thin;
+}
+
+.lv3-root .n2-text-toolbar .n2-text-formatting {
+  display: flex;
+  align-items: center;
+  flex-shrink: 0;
+  gap: 8px;
+  padding: 0;
+  border: 0;
+}
+
+.lv3-root .n2-text-toolbar .n5-choice {
+  display: flex;
+  flex-wrap: nowrap;
+  gap: 4px;
+  margin: 0;
+}
+
+.lv3-root .n2-text-toolbar .n2-text-formatting button {
+  width: 32px;
+  min-width: 32px;
+  min-height: 32px;
+  padding: 5px;
+}
+
+.lv3-root .n2-context-toolbar > label {
+  display: flex;
+  align-items: center;
+  flex-shrink: 0;
+  gap: 6px;
+  white-space: nowrap;
+  margin: 0;
+}
+
+.lv3-root .n2-context-toolbar label b {
+  float: none;
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+.lv3-root .n2-context-toolbar input[type="range"] {
+  width: 70px;
+  margin: 0;
+}
+
+.lv3-root .n2-context-toolbar input[type="color"] {
+  width: 32px;
+  height: 32px;
+  margin: 0;
+  padding: 2px;
+}
+
+.lv3-root .n2-context-toolbar input:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.lv3-root .n2-font-select {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.lv3-root .n2-font-select select {
+  width: 125px;
+  height: 32px;
+  padding: 4px 8px;
+  border: 1px solid #ddd7e9;
+  border-radius: 7px;
+  background: #fff;
+  color: #3b3451;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.lv3-root .n2-font-select select:hover:not(:disabled) {
+  border-color: #8b74dc;
+}
+
+.lv3-root .n2-font-select select:focus-visible {
+  outline: 2px solid #7654d5;
+  outline-offset: 2px;
+}
+
+.lv3-root .n2-font-select select:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
