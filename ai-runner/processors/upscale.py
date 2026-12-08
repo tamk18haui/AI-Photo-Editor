@@ -23,10 +23,10 @@ def run(image: Image.Image, args: dict) -> Image.Image:
         raise RunnerError("INVALID_PARAMS", "model must be quality or fast (x4 only)", 422)
     if image.width * image.height * scale ** 2 > MAX_OUTPUT_PIXELS:
         raise RunnerError("OUTPUT_TOO_LARGE", "Upscale output exceeds pixel limit", 413)
-    # Match prepared interior tiles (124 + 2*10 halo). Edge shapes use native RRDBNet.
+    # LUMINA_X2_TILE256: bound x2 memory even without a prepared graph.
+    # Interior input is 276x276 (256 + 2*10); unmatched shapes use native RRDBNet.
     if scale == 2 and tile == 0:
-        from core.hybrid_runtime import eligible
-        if eligible("esr_x2", [[1,3,144,144]]): tile = 124
+        tile = 256
     engine = model_for(scale, tile, mode)
     rgba = image.mode == "RGBA"
     rgb = cv2.cvtColor(np.asarray(image.convert("RGB")), cv2.COLOR_RGB2BGR)
