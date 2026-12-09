@@ -1,3 +1,4 @@
+// LUMINA_V81_OPENAI
 package com.aiphotoeditor.job;
 
 import com.aiphotoeditor.asset.Asset;
@@ -58,6 +59,10 @@ public class AiJobService {
     public AiJobResponse createGemini(long projectId, Long assetId, String operation,
                                       JsonNode params, String idempotencyKey) {
         access.requireMine(projectId);
+        if (params == null || !params.isObject()) throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_PARAMS", "Image parameters required");
+        com.fasterxml.jackson.databind.node.ObjectNode providerParams = params.deepCopy();
+        providerParams.put("cloudProvider", "OPENAI");
+        params = providerParams;
         if (assetId != null) assets.requireMine(projectId, assetId);
         if (idempotencyKey != null && !idempotencyKey.isBlank()) {
             if (idempotencyKey.length() > 120 || !idempotencyKey.matches("[a-zA-Z0-9._:-]+")) {

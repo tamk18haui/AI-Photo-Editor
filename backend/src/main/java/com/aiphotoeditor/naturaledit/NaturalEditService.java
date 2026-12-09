@@ -1,3 +1,4 @@
+// LUMINA_V81_OPENAI
 package com.aiphotoeditor.naturaledit;
 
 import com.aiphotoeditor.asset.Asset;
@@ -64,7 +65,7 @@ public class NaturalEditService {
         if (proposed == null) {
             // Complex/ambiguous commands use Gemini TEXT for routing, never image generation here.
             if (!allowTextPlanning) throw new ApiException(HttpStatus.PAYMENT_REQUIRED,
-                    "GEMINI_TEXT_CONFIRMATION_REQUIRED", "Gemini Text requires consent before sending image or prompt");
+                    "GEMINI_TEXT_CONFIRMATION_REQUIRED", "OpenAI Text requires consent before sending image or prompt");
             Asset current = assets.requireMine(projectId, assetId);
             proposed = planner.plan(prompt.trim(), cloudinary.download(current), current.mimeType,
                     context == null ? List.of() : context);
@@ -93,7 +94,7 @@ public class NaturalEditService {
         List<EditPlanValidator.Step> steps = validator.validate(plan);
         if (!paidOperationConfirmed && steps.stream().anyMatch(s -> "GEMINI_IMAGE".equals(s.executor()))) {
             throw new ApiException(HttpStatus.PAYMENT_REQUIRED, "GEMINI_IMAGE_CONFIRMATION_REQUIRED",
-                    "Gemini image operations require explicit separate cost consent");
+                    "OpenAI image operations require explicit separate cost consent");
         }
         if (requestKey == null || !requestKey.matches("[a-zA-Z0-9._:-]{8,100}")) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_IDEMPOTENCY_KEY", "Natural Edit requires a request key");
@@ -113,6 +114,7 @@ public class NaturalEditService {
         ObjectNode params = mapper.createObjectNode();
         params.set("plan", mapper.valueToTree(steps));
         params.put("paidOperationConfirmed", paidOperationConfirmed);
+        params.put("cloudProvider", "OPENAI");
         params.put("baseStateVersion", stateVersion);
         params.put("currentAssetId", assetId);
         params.put("nextStep", 0);
@@ -258,6 +260,7 @@ public class NaturalEditService {
                     }
                     child = jobs.create(run.projectId, assetId, type, localArguments);
                 } else {
+                    if (!"OPENAI".equals(params.path("cloudProvider").asText())) throw new ApiException(HttpStatus.CONFLICT, "OPENAI_NEW_CONSENT_REQUIRED", "Please start a new OpenAI plan");
                     ObjectNode geminiArgs = (ObjectNode) step.arguments().deepCopy();
                     geminiArgs.put("baseStateVersion", params.path("baseStateVersion").asLong());
                     child = jobs.createGemini(run.projectId, assetId, step.tool(), geminiArgs,

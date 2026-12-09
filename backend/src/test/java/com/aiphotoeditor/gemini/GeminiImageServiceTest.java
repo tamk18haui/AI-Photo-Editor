@@ -13,12 +13,12 @@ class GeminiImageServiceTest {
         assertThrows(ApiException.class, () -> GeminiImageService.sniff("hello world!".getBytes()));
     }
     @Test void rejectsTextToImageWithoutServerCredentials() {
-        var gemini = new GeminiImageService(new ObjectMapper(), null, "", "gemini-3.1-flash-image");
+        var gemini = new GeminiImageService(new ObjectMapper(), null, "", "gpt-image-2.6-flare");
         assertEquals("GEMINI_NOT_CONFIGURED", assertThrows(ApiException.class, () ->
                 gemini.generateImage("Sunset beach", null, null, null)).getCode());
     }
     @Test void rejectsEmptyImagePrompt() {
-        var gemini = new GeminiImageService(new ObjectMapper(), null, "test-key", "gemini-3.1-flash-image");
+        var gemini = new GeminiImageService(new ObjectMapper(), null, "test-key", "gpt-image-2.6-flare");
         assertEquals("GEMINI_INVALID_PROMPT", assertThrows(ApiException.class, () ->
                 gemini.generateImage("   ", null, null, null)).getCode());
     }
