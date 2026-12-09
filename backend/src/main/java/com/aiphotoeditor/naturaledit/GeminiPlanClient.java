@@ -1,3 +1,4 @@
+// LUMINA_V81_OPENAI
 package com.aiphotoeditor.naturaledit;
 
 import com.aiphotoeditor.common.ApiException;
@@ -47,8 +48,8 @@ public class GeminiPlanClient {
     private final String model;
 
     @Autowired
-    public GeminiPlanClient(ObjectMapper mapper, @Value("${GEMINI_API_KEY:}") String apiKey,
-                            @Value("${GEMINI_TEXT_MODEL:gemini-2.5-flash}") String model) {
+    public GeminiPlanClient(ObjectMapper mapper, @Value("${OPENAI_API_KEY:}") String apiKey,
+                            @Value("${OPENAI_TEXT_MODEL:gpt-6-luna}") String model) {
         this(mapper, HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(12)).build(), apiKey, model);
     }
     GeminiPlanClient(ObjectMapper mapper, HttpClient http, String apiKey, String model) {
@@ -61,45 +62,53 @@ public class GeminiPlanClient {
 
     public JsonNode plan(String prompt, byte[] currentImage, String mimeType, java.util.List<String> context) {
         if (apiKey == null || apiKey.isBlank()) throw new ApiException(HttpStatus.SERVICE_UNAVAILABLE,
-                "GEMINI_NOT_CONFIGURED", "Missing server-side Gemini credentials");
+                "GEMINI_NOT_CONFIGURED", "Missing server-side OpenAI credentials");
         if (!model.matches("[a-zA-Z0-9._-]{3,80}")) throw new ApiException(HttpStatus.SERVICE_UNAVAILABLE,
-                "GEMINI_INVALID_MODEL", "Invalid configured Gemini text model");
+                "GEMINI_INVALID_MODEL", "Invalid configured OpenAI text model");
         try {
             ObjectNode root = mapper.createObjectNode();
-            root.putArray("contents").addObject().put("role", "user").putArray("parts")
-                    .addObject().put("text", RULES + mapper.writeValueAsString(java.util.Map.of("currentRequest", prompt, "recentConversation", context)));
+            root.put("model", model);
+            root.put("store", false);
+            root.put("max_completion_tokens", 2200);
+            root.put("reasoning_effort", "none");
+            root.putObject("response_format").put("type", "json_object");
+            var messages = root.putArray("messages");
+            messages.addObject().put("role", "system").put("content", RULES + " Return valid JSON only. The executor GEMINI_IMAGE is an internal compatibility label for OpenAI Image, not a Gemini API. Do not select FACE_RESTORE.");
+            var content = messages.addObject().put("role", "user").putArray("content");
+            content.addObject().put("type", "text").put("text", mapper.writeValueAsString(java.util.Map.of("currentRequest", prompt, "recentConversation", context)));
             if (currentImage != null) {
                 if (currentImage.length == 0 || currentImage.length > 20 * 1024 * 1024
                         || !java.util.Set.of("image/jpeg", "image/png", "image/webp").contains(mimeType)) {
                     throw new ApiException(HttpStatus.BAD_REQUEST, "GEMINI_INVALID_IMAGE", "Invalid planning image");
                 }
-                ((com.fasterxml.jackson.databind.node.ArrayNode) root.path("contents").path(0).path("parts"))
-                        .addObject().putObject("inline_data").put("mime_type", mimeType)
-                        .put("data", Base64.getEncoder().encodeToString(currentImage));
+                content.addObject().put("type", "image_url").putObject("image_url")
+                    .put("url", "data:" + mimeType + ";base64," + Base64.getEncoder().encodeToString(currentImage))
+                    .put("detail", "low");
             }
-            root.putObject("generationConfig").put("responseMimeType", "application/json")
-                    .put("temperature", 0);
             var request = HttpRequest.newBuilder()
-                    .uri(URI.create("https://generativelanguage.googleapis.com/v1beta/models/" + model + ":generateContent"))
-                    .timeout(Duration.ofSeconds(45)).header("x-goog-api-key", apiKey)
+                    .uri(URI.create("https://api.openai.com/v1/chat/completions"))
+                    .timeout(Duration.ofSeconds(90)).header("Authorization", "Bearer " + apiKey)
                     .header("Content-Type", "application/json")
                     .POST(HttpRequest.BodyPublishers.ofString(mapper.writeValueAsString(root))).build();
             var response = http.send(request, HttpResponse.BodyHandlers.ofString());
             if (response.statusCode() == 429) throw new ApiException(HttpStatus.TOO_MANY_REQUESTS,
-                    "GEMINI_RATE_LIMIT", "Gemini quota has been reached");
+                    "GEMINI_RATE_LIMIT", "OpenAI quota or rate limit reached");
             if (response.statusCode() / 100 != 2) throw new ApiException(HttpStatus.BAD_GATEWAY,
-                    "GEMINI_PLAN_UNAVAILABLE", "Gemini could not prepare a plan");
-            JsonNode parts = mapper.readTree(response.body()).path("candidates").path(0).path("content").path("parts");
-            String text = parts.path(0).path("text").asText("");
-            if (text.length() > 16000) throw new ApiException(HttpStatus.BAD_GATEWAY,
-                    "GEMINI_INVALID_PLAN", "Gemini returned an oversized plan");
-            return mapper.readTree(text);
+                    "GEMINI_PLAN_UNAVAILABLE", "OpenAI planning failed (HTTP " + response.statusCode() + ")");
+            JsonNode choice = mapper.readTree(response.body()).path("choices").path(0);
+            String text = choice.path("message").path("content").asText("");
+            if (text.isBlank() || text.length() > 16000 || !"stop".equals(choice.path("finish_reason").asText()))
+                throw new ApiException(HttpStatus.BAD_GATEWAY, "GEMINI_INVALID_PLAN", "OpenAI returned an incomplete plan");
+            JsonNode plan = mapper.readTree(text);
+            if (plan == null || !plan.isObject() || !plan.path("steps").isArray())
+                throw new ApiException(HttpStatus.BAD_GATEWAY, "GEMINI_INVALID_PLAN", "OpenAI returned an invalid plan");
+            return plan;
         } catch (ApiException ex) { throw ex; }
         catch (InterruptedException ex) {
             Thread.currentThread().interrupt();
             throw new ApiException(HttpStatus.GATEWAY_TIMEOUT, "GEMINI_INTERRUPTED", "Planning interrupted");
         } catch (IOException ex) {
-            throw new ApiException(HttpStatus.BAD_GATEWAY, "GEMINI_PLAN_UNAVAILABLE", "Gemini planning unavailable");
+            throw new ApiException(HttpStatus.BAD_GATEWAY, "GEMINI_PLAN_UNAVAILABLE", "OpenAI planning unavailable");
         }
     }
 }

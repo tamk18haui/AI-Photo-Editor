@@ -1,3 +1,4 @@
+// LUMINA_V81_OPENAI
 package com.aiphotoeditor.gemini;
 
 import com.aiphotoeditor.asset.*;
@@ -33,6 +34,9 @@ public class GeminiJobWorker {
             if (!GeminiOperationsController.OPERATIONS.contains(job.type) || job.createdByUserId == null) {
                 throw new ApiException(HttpStatus.BAD_REQUEST, "UNSUPPORTED_OPERATION", "Invalid Gemini job");
             }
+            if (job.paramsJson == null || !"OPENAI".equals(job.paramsJson.path("cloudProvider").asText())) {
+                throw new ApiException(HttpStatus.CONFLICT, "OPENAI_NEW_CONSENT_REQUIRED", "Old Gemini job; create a new OpenAI job with consent");
+            }
             byte[] source = null;
             byte[] mask = null;
             String mime = null;
@@ -60,11 +64,11 @@ public class GeminiJobWorker {
             byte[] result = Base64.getDecoder().decode(response.imageBase64());
             if (mask != null) result = compositeMasked(source, result, mask);
             Asset output = assets.storeForJob(job.projectId, job.createdByUserId, result,
-                    "gemini-" + job.id + ".png", job.inputAssetId, AssetType.AI_OUTPUT);
+                    "openai-" + job.id + ".png", job.inputAssetId, AssetType.AI_OUTPUT);
             if (!jobs.complete(job.id, output)) assets.discardForJob(output);
         } catch (Exception e) {
             String code = e instanceof ApiException api ? api.getCode() : "GEMINI_PROCESSING_FAILED";
-            jobs.fail(job.id, code, "Gemini processing failed (" + code + ")");
+            jobs.fail(job.id, code, "OpenAI processing failed (" + code + ")");
         }
     }
 
