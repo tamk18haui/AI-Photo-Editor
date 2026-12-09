@@ -302,7 +302,7 @@ def render(image, face_index, effects, live=False):
                 ny,nx=np.ogrid[start:end,:cw];nx=nx+x0;ny=ny+y0
                 near=(nx-cx)**2+(ny-cy)**2
                 for other in faces:
-                    if other is face:continue
+                    if other is faces[face_index]:continue
                     ob=other['boundingBox'];ox=(ob['x']+ob['width']/2)*w;oy=(ob['y']+ob['height']/2)*h
                     sel=sel&(near<=(nx-ox)**2+(ny-oy)**2)
             chunk=native[start:end];out=np.clip(chunk.astype(np.int16)+delta[start:end],0,255).astype(np.uint8);chunk[sel]=out[sel]

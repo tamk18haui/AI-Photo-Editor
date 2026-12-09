@@ -1,5 +1,5 @@
 [CmdletBinding()]
-param([Parameter(Mandatory=$true)][string]$Photo, [string]$Backup='', [string[]]$Models=@('esr_x2','birefnet_full','gfpgan_fixed','face_parsing','mobilesam_encoder','lama','retinaface','parsenet'), [int]$Threads=4, [int]$Repeat=5, [int]$EsrSize=144, [int]$LamaHeight=512, [int]$LamaWidth=512)
+param([Parameter(Mandatory=$true)][string]$Photo, [string]$Backup='', [string[]]$Models=@('esr_x2','birefnet_full','gfpgan_fixed','face_parsing','mobilesam_encoder','lama','retinaface','parsenet'), [int]$Threads=4, [int]$Repeat=5, [int]$EsrSize=276, [int]$LamaHeight=512, [int]$LamaWidth=512)
 $ErrorActionPreference='Stop'
 $Root=Split-Path -Parent $PSScriptRoot
 $Runner=Join-Path $Root 'ai-runner'

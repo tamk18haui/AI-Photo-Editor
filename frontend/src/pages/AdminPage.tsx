@@ -9,6 +9,7 @@ import {
 import { adminApi } from '../services/adminApi';
 import type { AdminAudit, AdminDashboard, AdminPage, AdminUser, AccountRole, AccountStatus, SubscriptionPlan } from '../services/adminApi';
 import { authSession } from '../services/authSession';
+import { useDialogKeyboard } from '../components/useDialogKeyboard';
 import './admin-page.css';
 import AdminReports from './AdminReports';
 
@@ -65,6 +66,7 @@ export default function AdminPage() {
   const [loading,setLoading] = useState(false);
   const [message,setMessage] = useState('');
   const [revision,setRevision] = useState(0);
+  useDialogKeyboard(selected !== null, '.ad-detail', () => { if (!busy) setSelected(null); });
   // N3_ADMIN_REACT_LINT_HOTFIX_V1: update UI clock outside render.
   const [nowMs,setNowMs] = useState(() => Date.now());
   useEffect(()=>{
@@ -139,7 +141,7 @@ export default function AdminPage() {
     <aside className="ad-sidebar">
       <div className="ad-brand"><span className="ad-brand-symbol"><ShieldCheck size={24}/></span><div><b>LUMINA</b><small>ADMIN CONSOLE</small></div></div>
       <p className="ad-nav-caption">QUẢN TRỊ</p>
-      {([['overview','Tổng quan',LayoutDashboard],['users','Tài khoản',Users],['audit','Nhật ký quản trị',FileClock],['plans','Gói dịch vụ',Crown],['reports','Báo cáo',BarChart3]] as const).map(([key,label,Icon])=><button type="button" key={key} className={`ad-nav ${tab===key?'active':''}`} onClick={()=>{setLoading(true);setTab(key);setMessage('')}}><Icon size={19}/>{label}</button>)}
+      {([['overview','Tổng quan',LayoutDashboard],['users','Tài khoản',Users],['audit','Nhật ký quản trị',FileClock],['plans','Gói dịch vụ',Crown],['reports','Báo cáo',BarChart3]] as const).map(([key,label,Icon])=><button type="button" key={key} className={`ad-nav ${tab===key?'active':''}`} aria-current={tab === key ? 'page' : undefined} onClick={()=>{if(tab===key)return;setLoading(true);setTab(key);setMessage('')}}><Icon size={19}/>{label}</button>)}
       <div className="ad-sidebar-bottom"><Link to="/projects" className="ad-nav"><ArrowLeft size={19}/> Về Studio</Link><button type="button" onClick={logout} className="ad-nav"><LogOut size={19}/> Đăng xuất</button></div>
     </aside>
     <main className="ad-main">
@@ -160,23 +162,23 @@ export default function AdminPage() {
       </>}
       {tab==='reports'&&<AdminReports revision={revision}/>}
       {tab==='users'&&<>
-        <div className="ad-tools"><label className="ad-search"><Search size={18}/><input value={query} onChange={e=>setQuery(e.target.value)} placeholder="Tìm theo email hoặc tên hiển thị..." maxLength={100}/></label>
+        <div className="ad-tools"><label className="ad-search"><Search size={18}/><input aria-label="Tìm tài khoản" type="search" value={query} onChange={e=>setQuery(e.target.value)} placeholder="Tìm theo email hoặc tên hiển thị..." maxLength={100}/></label>
           <select value={roleFilter} onChange={e=>{setRoleFilter(e.target.value);setPage(0)}} aria-label="Lọc quyền"><option value="">Mọi quyền</option><option value="ADMIN">Admin</option><option value="USER">User</option></select>
           <select value={statusFilter} onChange={e=>{setStatusFilter(e.target.value);setPage(0)}} aria-label="Lọc trạng thái"><option value="">Mọi trạng thái</option><option value="ACTIVE">Đang mở</option><option value="BLOCKED">Bị khóa</option></select>
           <select value={planFilter} onChange={e=>{setPlanFilter(e.target.value);setPage(0)}} aria-label="Lọc gói"><option value="">Mọi gói</option><option value="FREE">Free</option><option value="PREMIUM">Premium</option></select>
         </div>
-        <section className="ad-panel ad-table-panel"><div className="ad-panel-heading"><div><h2>Danh sách tài khoản</h2><p>{nf(users?.totalElements??0)} tài khoản phù hợp bộ lọc · Chọn một hàng để quản lý</p></div><Users size={20}/></div>
+        <section className="ad-panel ad-table-panel v8-user-table"><div className="ad-panel-heading"><div><h2>Danh sách tài khoản</h2><p>{nf(users?.totalElements??0)} tài khoản phù hợp bộ lọc · Chọn một hàng để quản lý</p></div><Users size={20}/></div>
           <div className="ad-scroll"><table className="ad-table"><thead><tr><th>Người dùng</th><th>Quyền</th><th>Gói</th><th>Trạng thái</th><th>Dự án / AI</th><th>Ngày tạo</th><th></th></tr></thead><tbody>{users?.items.map(u=><tr key={u.id}>
             <td><div className="ad-user-cell"><span className="ad-avatar">{(u.displayName||u.email).slice(0,1).toUpperCase()}</span><div><b>{u.displayName||'Chưa đặt tên'}</b><small>{u.email}</small></div></div></td>
             <td><span className={`ad-pill ${u.role==='ADMIN'?'purple':'grey'}`}>{u.role}</span></td>
             <td><span className={`ad-pill ${u.plan==='PREMIUM'?'gold':'grey'}`}>{u.plan==='PREMIUM' && u.premiumUntil && new Date(u.premiumUntil).getTime()<nowMs?'Hết hạn':u.plan}</span></td>
             <td><span className={`ad-pill ${u.status==='ACTIVE'?'green':'red'}`}>{u.status==='ACTIVE'?'Hoạt động':'Đã khóa'}</span></td>
-            <td>{u.projectsCount} / {u.aiJobsCount}</td><td>{date(u.createdAt)}</td><td><button type="button" className="ad-link" onClick={()=>openUser(u)}>Quản lý →</button></td></tr>)}
+            <td>{u.projectsCount} / {u.aiJobsCount}</td><td>{date(u.createdAt)}</td><td><button type="button" className="ad-link" aria-label={`Quản lý ${u.displayName || u.email}`} onClick={()=>openUser(u)}>Quản lý →</button></td></tr>)}
             {!users?.items.length&&<tr><td colSpan={7} className="ad-empty">Không tìm thấy tài khoản nào.</td></tr>}
-          </tbody></table></div><div className="ad-pagination"><span>Trang {(users?.page??0)+1}/{Math.max(1,users?.totalPages??1)}</span><div><button type="button" disabled={page===0||loading} onClick={()=>setPage(v=>Math.max(0,v-1))}><ChevronLeft size={19}/></button><button type="button" disabled={!users||page+1>=users.totalPages||loading} onClick={()=>setPage(v=>v+1)}><ChevronRight size={19}/></button></div></div>
+          </tbody></table></div><div className="ad-pagination"><span>Trang {(users?.page??0)+1}/{Math.max(1,users?.totalPages??1)}</span><div><button type="button" disabled={page===0||loading} aria-label="Trang trước" onClick={()=>setPage(v=>Math.max(0,v-1))}><ChevronLeft size={19}/></button><button type="button" disabled={!users||page+1>=users.totalPages||loading} aria-label="Trang sau" onClick={()=>setPage(v=>v+1)}><ChevronRight size={19}/></button></div></div>
         </section>
       </>}
-      {tab==='audit'&&<section className="ad-panel ad-table-panel"><div className="ad-panel-heading"><div><h2>Nhật ký thao tác Admin</h2><p>Ai đã phân quyền, khóa tài khoản hoặc đổi gói dịch vụ</p></div><FileClock size={20}/></div><div className="ad-scroll"><table className="ad-table"><thead><tr><th>Thời gian</th><th>Admin thực hiện</th><th>Tài khoản bị tác động</th><th>Thao tác</th><th>Thay đổi</th></tr></thead><tbody>{audit?.items.map(a=><tr key={a.id}><td>{date(a.createdAt)}</td><td>{a.actorEmail}</td><td>{a.targetEmail}</td><td><span className="ad-pill purple">{a.action}</span></td><td>{a.detail||'—'}</td></tr>)}{!audit?.items.length&&<tr><td colSpan={5} className="ad-empty">Chưa có thay đổi nào được ghi nhận.</td></tr>}</tbody></table></div><div className="ad-pagination"><span>Trang {(audit?.page??0)+1}/{Math.max(1,audit?.totalPages??1)}</span><div><button type="button" disabled={!auditPage} onClick={()=>setAuditPage(v=>Math.max(0,v-1))}><ChevronLeft size={19}/></button><button type="button" disabled={!audit||auditPage+1>=audit.totalPages} onClick={()=>setAuditPage(v=>v+1)}><ChevronRight size={19}/></button></div></div></section>}
+      {tab==='audit'&&<section className="ad-panel ad-table-panel"><div className="ad-panel-heading"><div><h2>Nhật ký thao tác Admin</h2><p>Ai đã phân quyền, khóa tài khoản hoặc đổi gói dịch vụ</p></div><FileClock size={20}/></div><div className="ad-scroll"><table className="ad-table"><thead><tr><th>Thời gian</th><th>Admin thực hiện</th><th>Tài khoản bị tác động</th><th>Thao tác</th><th>Thay đổi</th></tr></thead><tbody>{audit?.items.map(a=><tr key={a.id}><td>{date(a.createdAt)}</td><td>{a.actorEmail}</td><td>{a.targetEmail}</td><td><span className="ad-pill purple">{a.action}</span></td><td>{a.detail||'—'}</td></tr>)}{!audit?.items.length&&<tr><td colSpan={5} className="ad-empty">Chưa có thay đổi nào được ghi nhận.</td></tr>}</tbody></table></div><div className="ad-pagination"><span>Trang {(audit?.page??0)+1}/{Math.max(1,audit?.totalPages??1)}</span><div><button type="button" disabled={!auditPage} aria-label="Trang trước" onClick={()=>setAuditPage(v=>Math.max(0,v-1))}><ChevronLeft size={19}/></button><button type="button" disabled={!audit||auditPage+1>=audit.totalPages} aria-label="Trang sau" onClick={()=>setAuditPage(v=>v+1)}><ChevronRight size={19}/></button></div></div></section>}
       {tab==='plans'&&<div className="ad-plan-grid"><section className="ad-panel ad-plan"><span className="ad-plan-icon"><Users size={27}/></span><h2>Free</h2><strong>Miễn phí</strong><p>Gói mặc định cho mọi tài khoản mới. Đang được sử dụng thực tế.</p><ul><li>Đăng nhập và quản lý dự án</li><li>Editor cơ bản</li><li>Các chức năng hiện tại theo chính sách dự án</li></ul></section><section className="ad-panel ad-plan premium"><span className="ad-plan-icon"><Crown size={27}/></span><h2>Premium</h2><strong>Sẵn sàng cấu hình</strong><p>Admin có thể cấp Premium thủ công và đặt ngày hết hạn trong mục Tài khoản.</p><ul><li>Đã lưu gói và hạn dùng trong database</li><li>Chưa tích hợp cổng thanh toán</li><li>Chưa áp dụng giới hạn AI theo gói</li></ul></section><div className="ad-plan-note"><ShieldCheck size={20}/><span>Phân quyền Admin và gói Premium là hai khái niệm tách biệt. Khi triển khai thu phí, bổ sung giao dịch, webhook xác nhận và giới hạn tính năng ở Backend.</span></div></div>}
     </main>
     {selected&&<div className="ad-modal-shade" role="presentation" onMouseDown={e=>{if(e.target===e.currentTarget&&!busy)setSelected(null)}}><section className="ad-detail" role="dialog" aria-modal="true" aria-label="Quản lý tài khoản"><header><div><span>TÀI KHOẢN #{selected.id}</span><h2>{selected.displayName||selected.email}</h2><small>{selected.email}</small></div><button type="button" aria-label="Đóng" disabled={busy} onClick={()=>setSelected(null)}><XCircle size={22}/></button></header>

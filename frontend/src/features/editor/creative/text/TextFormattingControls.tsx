@@ -12,7 +12,11 @@ export type TextFormatting = {
   italic: boolean;
   underline: boolean;
   textAlign: 'left' | 'center' | 'right';
+  tracking: number;
+  lineSpacing: number;
 };
+
+export const DEFAULT_TEXT_SPACING = { tracking: 0, lineSpacing: 148 };
 
 type Props = {
   value: Partial<TextFormatting>;

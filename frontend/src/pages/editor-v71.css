@@ -1,0 +1,66 @@
+/* LUMINA_V71_VISUAL_POLISH – compact, color-coded visual tools */
+/* Muted accent tones on dark rail; stronger hues for white panels. */
+.lv3-root.lv3-ux-final .lv3-rail-item[data-tool=edit]{--tool-color:#80c8ed}
+.lv3-root.lv3-ux-final .lv3-rail-item[data-tool=adjust]{--tool-color:#f0c280}
+.lv3-root.lv3-ux-final .lv3-rail-item[data-tool=filters]{--tool-color:#c6a4f2}
+.lv3-root.lv3-ux-final .lv3-rail-item[data-tool=design]{--tool-color:#a2baf8}
+.lv3-root.lv3-ux-final .lv3-rail-item[data-tool=template]{--tool-color:#e2b18a}
+.lv3-root.lv3-ux-final .lv3-rail-item.active{border-color:color-mix(in srgb,var(--tool-color) 36%,transparent);background:color-mix(in srgb,var(--tool-color) 13%,#252734)}
+.lv3-root.lv3-ux-final .lv3-tool-grid{gap:7px;padding:10px 12px}
+.lv3-root.lv3-ux-final .lv3-tool-item[data-tool-detail]{--detail:#7054c7;min-height:57px;padding:7px 4px;gap:5px;border-color:#e3e6ed;background:#fff;box-shadow:none;font-size:12px;line-height:1.25}
+.lv3-root.lv3-ux-final .lv3-tool-item[data-tool-detail] .lv3-tool-symbol{width:30px;height:30px;min-width:30px;min-height:30px;margin:0;display:grid;place-items:center;border-radius:8px;background:color-mix(in srgb,var(--detail) 11%,white);color:var(--detail)}
+.lv3-root.lv3-ux-final .lv3-tool-item[data-tool-detail] .lv3-tool-symbol svg{color:inherit;width:19px;height:19px;stroke:currentColor}
+.lv3-root.lv3-ux-final .lv3-tool-item[data-tool-detail].selected{border-color:color-mix(in srgb,var(--detail) 65%,white);background:color-mix(in srgb,var(--detail) 7%,white);color:#292d40}
+.lv3-root.lv3-ux-final .lv3-tool-item[data-tool-detail]:hover{border-color:color-mix(in srgb,var(--detail) 45%,white)}
+.lv3-root.lv3-ux-final .lv3-tool-item[data-tool-detail=move],.lv3-root.lv3-ux-final .lv3-tool-item[data-tool-detail=text]{--detail:#426fbd}
+.lv3-root.lv3-ux-final .lv3-tool-item[data-tool-detail=crop],.lv3-root.lv3-ux-final .lv3-tool-item[data-tool-detail=add-image]{--detail:#178c7a}
+.lv3-root.lv3-ux-final .lv3-tool-item[data-tool-detail=rotate],.lv3-root.lv3-ux-final .lv3-tool-item[data-tool-detail=shape]{--detail:#7857be}
+.lv3-root.lv3-ux-final .lv3-tool-item[data-tool-detail=flip],.lv3-root.lv3-ux-final .lv3-tool-item[data-tool-detail=bg-color]{--detail:#b18337}
+.lv3-root.lv3-ux-final .lv3-tool-item[data-tool-detail=sticker]{--detail:#c35e87}
+.lv3-root.lv3-ux-final .lv3-tool-item[data-tool-detail=drawing]{--detail:#c27943}
+.lv3-root.lv3-ux-final .lv3-tool-item[data-tool-detail=n2-selection]{--detail:#3288ad}
+.lv3-root.lv3-ux-final .lv3-tool-item[data-tool-detail=n2-mask]{--detail:#6d7794}
+.lv3-root.lv3-ux-final .lv3-tool-item[data-tool-detail=assets],.lv3-root.lv3-ux-final .lv3-tool-item[data-tool-detail=bg-image]{--detail:#448d6f}
+.lv3-root.lv3-ux-final .lv3-tool-item[data-tool-detail=n4-removeBg]{--detail:#168c78}
+.lv3-root.lv3-ux-final .lv3-tool-item[data-tool-detail=bg-transparent]{--detail:#71829b}
+/* Makeup sub-tools: distinct art, equal cards, one effect editor below. */
+.lv3-root.lv3-ux-final .v7-makeup .ml-header{gap:3px}.lv3-root.lv3-ux-final .v7-makeup .ml-header strong{font-size:14px;font-weight:650;letter-spacing:-.01em}.lv3-root.lv3-ux-final .v7-makeup .ml-header small{font-size:11px}
+.lv3-root.lv3-ux-final .v7-makeup .ml-status{border-radius:7px;padding:6px 8px;font-weight:500;font-size:11px}
+.lv3-root.lv3-ux-final .v7-makeup .ml-status[data-state=busy]{color:#8c6527;background:#fff8e9;border-color:#f2e5c5}.lv3-root.lv3-ux-final .v7-makeup .ml-status[data-state=missing]{color:#8d4b58;background:#fff1f3;border-color:#f3dce1}
+.lv3-root.lv3-ux-final .v71-effect-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px;min-width:0}
+.lv3-root.lv3-ux-final .v71-effect-grid[data-count="4"]{grid-template-columns:repeat(4,minmax(0,1fr))}
+.lv3-root.lv3-ux-final .v71-effect-grid[data-count="2"]{grid-template-columns:repeat(2,minmax(0,1fr))}
+.lv3-root.lv3-ux-final [data-effect]{--fx:#775ab9}
+.lv3-root.lv3-ux-final [data-effect=LIPSTICK]{--fx:#ba5577}.lv3-root.lv3-ux-final [data-effect=LIP_GLOSS]{--fx:#ca779b}.lv3-root.lv3-ux-final [data-effect=LIP_MATTE]{--fx:#9a435c}
+.lv3-root.lv3-ux-final [data-effect=FOUNDATION]{--fx:#a87952}.lv3-root.lv3-ux-final [data-effect=SKIN_SMOOTH]{--fx:#4289a8}.lv3-root.lv3-ux-final [data-effect=FACE_RELIGHT]{--fx:#ae8528}.lv3-root.lv3-ux-final [data-effect=UNDER_EYE_BRIGHTEN]{--fx:#9270b4}
+.lv3-root.lv3-ux-final [data-effect=BLUSH]{--fx:#c65d85}.lv3-root.lv3-ux-final [data-effect=CONTOUR]{--fx:#976849}.lv3-root.lv3-ux-final [data-effect=HIGHLIGHT]{--fx:#b69036}
+.lv3-root.lv3-ux-final [data-effect=EYESHADOW]{--fx:#9a6bb9}.lv3-root.lv3-ux-final [data-effect=EYELINER]{--fx:#526280}.lv3-root.lv3-ux-final [data-effect=EYEBROW_COLOR]{--fx:#926847}.lv3-root.lv3-ux-final [data-effect=EYE_COLOR]{--fx:#308e83}.lv3-root.lv3-ux-final [data-effect=HAIR_COLOR]{--fx:#a36c4e}.lv3-root.lv3-ux-final [data-effect=TEETH_WHITEN]{--fx:#438cae}
+.lv3-root.lv3-ux-final .v71-effect-grid button{position:relative;display:flex;flex-direction:column;align-items:center;justify-content:flex-start;min-width:0;min-height:63px;height:100%;padding:6px 2px 5px;gap:4px;border:1px solid #e3e5ec;border-radius:9px;background:#fff;color:#4a4e60;box-shadow:none;font-weight:500;line-height:1.15;transition:background .15s,border-color .15s,transform .15s}
+.lv3-root.lv3-ux-final .v71-effect-art{display:grid;place-items:center;width:30px;height:30px;flex:none;border-radius:9px;color:var(--fx);background:color-mix(in srgb,var(--fx) 13%,white)}
+.lv3-root.lv3-ux-final .v71-effect-art svg{width:21px;height:21px;color:inherit}
+.lv3-root.lv3-ux-final .v71-effect-label{font-size:10px;font-weight:500;text-align:center;white-space:normal;overflow-wrap:normal;word-break:normal;line-height:1.25}
+.lv3-root.lv3-ux-final .v71-effect-grid button[aria-pressed=true]{border-color:var(--fx);background:color-mix(in srgb,var(--fx) 6%,white);color:#303345;font-weight:500}
+.lv3-root.lv3-ux-final .v71-effect-grid button[aria-pressed=true] .v71-effect-label{font-weight:600}
+.lv3-root.lv3-ux-final .v71-effect-grid button:hover:not(:disabled){border-color:var(--fx);background:color-mix(in srgb,var(--fx) 7%,white);transform:translateY(-1px)}
+.lv3-root.lv3-ux-final .v71-effect-grid .v71-active-dot{position:absolute;top:4px;right:4px;width:6px;height:6px;border-radius:50%;background:var(--fx);box-shadow:0 0 0 2px white}
+.lv3-root.lv3-ux-final .v71-effect-grid button:focus:not(:focus-visible){outline:none;box-shadow:none}.lv3-root.lv3-ux-final .v71-effect-grid button:focus-visible{outline:2px solid var(--fx);outline-offset:2px}
+.lv3-root.lv3-ux-final .v7-effect-card[data-effect]{--effect:var(--fx);border:1px solid #e7e8ee;border-radius:10px;padding:9px 10px;gap:9px}
+.lv3-root.lv3-ux-final .v71-effect-title strong{font-size:12px;font-weight:600;color:#515668}.lv3-root.lv3-ux-final .v71-effect-title .v71-effect-art{width:27px;height:27px}.lv3-root.lv3-ux-final .v71-effect-title .v7-reset-effect{border:0;background:transparent;color:var(--fx);padding:2px 6px;font-size:19px;line-height:1.1}
+.lv3-root.lv3-ux-final .v7-swatches button{max-width:28px}.lv3-root.lv3-ux-final .v7-palette-head,.lv3-root.lv3-ux-final .v7-strength-head{font-size:11px}
+/* Do not cover the last slider with an inner sticky footer. */
+.lv3-root.lv3-ux-final .v7-makeup-footer{position:static;bottom:auto;box-shadow:none;padding:7px 0 12px;border-top:1px solid #e8e9ee;background:transparent;z-index:auto}
+.lv3-root.lv3-ux-final .v7-makeup-footer .ml-actions button{font-size:11px;min-height:32px;font-weight:500}.lv3-root.lv3-ux-final .v7-makeup-footer .ml-primary{font-size:12px;min-height:36px;padding:7px;font-weight:600}
+/* Removal controls: each tool recognizable; low-profile sliders. */
+.lv3-root.lv3-ux-final .n63-panel{gap:9px;padding:12px}.lv3-root.lv3-ux-final .n63-intro p{margin:0;font-size:12px}
+.lv3-root.lv3-ux-final .n63-tools{gap:6px}.lv3-root.lv3-ux-final .n63-tools button{--rem:#7054c7;min-height:59px;padding:6px 3px;font-size:11px;color:#45495c;background:#fff;border-color:#e1e4ec;transition:background .15s,border-color .15s}.lv3-root.lv3-ux-final .n63-tools svg{color:var(--rem);width:22px;height:22px}
+.lv3-root.lv3-ux-final .n63-tools [data-removal-tool=brush]{--rem:#378aaf}.lv3-root.lv3-ux-final .n63-tools [data-removal-tool=erase]{--rem:#be5c71}.lv3-root.lv3-ux-final .n63-tools [data-removal-tool=box]{--rem:#6b70c0}.lv3-root.lv3-ux-final .n63-tools [data-removal-tool=ellipse]{--rem:#a46dbb}.lv3-root.lv3-ux-final .n63-tools [data-removal-tool=lasso]{--rem:#b98934}.lv3-root.lv3-ux-final .n63-tools [data-removal-tool=point]{--rem:#248c78}
+.lv3-root.lv3-ux-final .n63-tools button[aria-pressed=true]{background:color-mix(in srgb,var(--rem) 9%,white);border-color:var(--rem);color:#33394b}
+.lv3-root.lv3-ux-final .n63-toggle{font-size:11px;font-weight:500}.lv3-root.lv3-ux-final .n63-toggle input{accent-color:#248c78}.lv3-root.lv3-ux-final .n63-range{font-size:11px;gap:5px}
+.lv3-root.lv3-ux-final .n63-range input[type=range]{appearance:none;-webkit-appearance:none;border:0;border-radius:6px;height:6px;min-height:6px;margin:8px 0;cursor:pointer;--thumb:#378aaf}.lv3-root.lv3-ux-final .n63-range:has(input[min="20"]) input{--thumb:#bf5f70}
+.lv3-root.lv3-ux-final .n63-range input::-webkit-slider-runnable-track{height:6px;background:transparent}.lv3-root.lv3-ux-final .n63-range input::-webkit-slider-thumb{appearance:none;-webkit-appearance:none;height:16px;width:16px;border-radius:50%;background:var(--thumb);border:2px solid white;box-shadow:0 1px 4px #2224;margin-top:-5px}.lv3-root.lv3-ux-final .n63-range input::-moz-range-thumb{height:13px;width:13px;border-radius:50%;background:var(--thumb);border:2px solid white;box-shadow:0 1px 4px #2224}.lv3-root.lv3-ux-final .n63-range input::-moz-range-track{height:6px;background:transparent}
+.lv3-root.lv3-ux-final .n63-panel button.n63-primary{background:#7054c7;border-color:#7054c7;min-height:36px}.lv3-root.lv3-ux-final .n63-actions button{font-size:11px;min-height:32px}
+/* Shape picker: consistent family colors rather than every shape violet. */
+.lv3-root.lv3-ux-final .v7-shape-gallery button[data-shape-group]{--shape:#5a80b9;color:var(--shape);background:color-mix(in srgb,var(--shape) 5%,white);border-color:#e1e4eb}
+.lv3-root.lv3-ux-final .v7-shape-gallery button[data-shape-group="Đường nét"]{--shape:#278e7e}.lv3-root.lv3-ux-final .v7-shape-gallery button[data-shape-group="Trang trí"]{--shape:#b8658d}.lv3-root.lv3-ux-final .v7-shape-gallery button[data-shape-group]:hover{border-color:var(--shape);background:color-mix(in srgb,var(--shape) 12%,white)}
+@media(max-width:760px){.lv3-root.lv3-ux-final .v71-effect-grid[data-count="4"]{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(prefers-reduced-motion:reduce){.lv3-root.lv3-ux-final .v71-effect-grid button,.lv3-root.lv3-ux-final .n63-tools button{transition:none}}

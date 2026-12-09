@@ -1,11 +1,17 @@
 /* LUMINA_V64_CLEAN_WORKSPACE */
 /* LUMINA_UI_V6 */
 import { useEffect, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import type { ChangeEvent, PointerEvent, WheelEvent, DragEvent } from 'react';
-import { ArrowDown, ArrowUp, Eye, EyeOff, ImagePlus, Layers3, Lock, Trash2, Unlock, Type, Sticker, Shapes, PanelRightClose, PanelRightOpen, Copy, ChevronsUp, ChevronsDown } from 'lucide-react';
+import { ArrowDown, ArrowUp, ImagePlus, Layers3, Trash2, Frame, Paintbrush, Type, Sticker, Shapes, PanelRightClose, PanelRightOpen, Copy, ChevronsUp, ChevronsDown } from 'lucide-react';
 import { assetApi } from '../services/assetApi';
 import { editorStateApi } from '../services/editorStateApi';
 import './layers-workspace.css';
+import LayerRow from '../features/editor/creative/layers/LayerRow';
+import { useLayerMotion } from '../features/editor/creative/layers/useLayerMotion';
+import { measureLayerDrag, moveLayerDrag, type LayerDrag } from './layer-snap';
+import { CompareHandle, useImageDimensions } from '../features/localai/CanvasCompare';
+import type { CanvasComparison } from '../features/localai/CanvasCompare';
 import { frameId, frameLabel, migrateFrame, setFrameLayer } from './frame-layer';
 import { drawFrameLayer } from './frame-layer-render';
 import FrameLayerPreview from './FrameLayerPreview';
@@ -19,6 +25,7 @@ import { placeStickers, readFaceSticker } from './face-sticker-geometry';
 import type { FaceDraft } from './face-sticker-geometry';
 import { FaceStickerArt } from './FaceStickerPanel';
 import type { TextFormatting } from '../features/editor/creative/text/TextFormattingControls';
+import { DEFAULT_TEXT_SPACING } from '../features/editor/creative/text/TextFormattingControls';
 // LUMINA_V51_FACE_STICKER
 // LUMINA_V5_CREATIVE_COMPLETION
 import { FILTER_MAP } from './editor-presets';
@@ -79,6 +86,7 @@ export type N5LayerBridge = {
   sourceKey: string;
 }>;
   pickImage: () => void;
+  fitView?: () => void;
   addFaceStickers?: (draft: FaceDraft) => boolean;
   addExistingImage?: (a: { assetId: number; url: string; originalFileName?: string | null; projectId: number }) => void;
   replaceExistingImage?: (a: { assetId: number; url: string; originalFileName?: string | null; projectId: number }, sourceId: number, layerId: string) => boolean;
@@ -131,6 +139,12 @@ const presets: Record<string, string> = FILTER_MAP;
 const imageFilter = (l: ImageLayer) => photoFilter(l, presets);
 const imageTransform = (l: ImageLayer) => `rotate(${l.rotation ?? 0}deg) scaleX(${l.flipped ? -1 : 1})`;
 
+function layerEditHistoryKey(id: string, patch: object) {
+  const keys = Object.keys(patch).sort().join(',');
+  const discrete = /^(?:name|locked|visible)$/.test(keys);
+  return `layer-${id}-${keys}${discrete ? '-' + performance.now() : ''}`;
+}
+
 function newLayer(asset: { assetId: number; url: string; originalFileName: string | null }, size = 50): ImageLayer {
   return {
     id: `layer-${asset.assetId}-${Date.now()}`, assetId: asset.assetId, url: asset.url,
@@ -165,6 +179,7 @@ function wrapCreativeLines(ctx: CanvasRenderingContext2D, text: string, maxWidth
 }
 
 export default function LayersWorkspace(props: {
+  comparison?: CanvasComparison | null;
   regionSelection?: {
     mode: SelectionMode;
     region: SelectionRegion | null;
@@ -185,7 +200,7 @@ export default function LayersWorkspace(props: {
     onStroke: (stroke: MaskStroke) => void;
     disabled?: boolean;
   };
-  projectId: number; ready: boolean; originalAssetId: number | null; originalUrl: string | null; originalName: string; makeupPreview?: { assetId: number; url: string } | null; canvasWidth: number; canvasHeight: number; sourceDocument: Record<string, unknown> | null; active: boolean; panelOpen: boolean; onRequestOriginalImage: () => void; onStatus: (message: string) => void; projectName: string; ratio: string; cropMode: boolean; cropControlsHost: HTMLDivElement | null; drawingSettings: InkSettings | null; faceStickerDraft: FaceDraft | null; selectionMode: boolean; onSelectionHost: (node: HTMLDivElement | null) => void; onCropClose: () => void; onCropRatioChange: (ratio: string) => void; zoom: number; exportCommand: number; historyCommand: { seq: number; action: 'undo' | 'redo' } | null; frameCommand: { seq: number; frame: string } | null; backgroundCommand: { seq: number; type: 'transparent' | 'color' | 'image'; color?: string } | null; groupFilterCommand: { seq: number; filter: string } | null; onHistoryAvailability: (undo: boolean, redo: boolean) => void; onZoomChange: (zoom: number) => void; layerBridgeRef: { current: N5LayerBridge }; editCommand: { seq: number; patch: object } | null; creativeCommand: { seq: number; kind: 'text' | 'sticker' | 'shape'; value: string; fontFamily?: string } | null; creativeEditCommand: { seq: number; id: string; patch: Partial<CreativeLayer> } | null; imageLayerEditCommand: { seq: number; id: string; patch: Partial<ImageLayer> } | null; onSelectImageLayer: (value: { id: string; name: string; width: number; opacity: number; locked: boolean; isBase: boolean } | null) => void; onSelectCreativeLayer: (value: ({
+  projectId: number; ready: boolean; originalAssetId: number | null; originalUrl: string | null; originalName: string; makeupPreview?: { assetId: number; url: string } | null; canvasWidth: number; canvasHeight: number; sourceDocument: Record<string, unknown> | null; active: boolean; panelOpen: boolean; onRequestOriginalImage: () => void; onStatus: (message: string) => void; projectName: string; ratio: string; cropMode: boolean; cropControlsHost: HTMLDivElement | null; drawingSettings: InkSettings | null; faceStickerDraft: FaceDraft | null; selectionMode: boolean; onSelectionHost: (node: HTMLDivElement | null) => void; onCropClose: () => void; onCropRatioChange: (ratio: string) => void; zoom: number; exportCommand: number; historyCommand: { seq: number; action: 'undo' | 'redo' } | null; frameCommand: { seq: number; frame: string } | null; backgroundCommand: { seq: number; type: 'transparent' | 'color' | 'image'; color?: string } | null; groupFilterCommand: { seq: number; filter: string } | null; onHistoryAvailability: (undo: boolean, redo: boolean) => void; onZoomChange: (zoom: number) => void; layerBridgeRef: { current: N5LayerBridge }; editCommand: { seq: number; patch: object } | null; creativeCommand: { seq: number; kind: 'text' | 'sticker' | 'shape'; value: string; fontFamily?: string; fontSize?: number } | null; creativeEditCommand: { seq: number; id: string; patch: Partial<CreativeLayer> } | null; imageLayerEditCommand: { seq: number; id: string; patch: Partial<ImageLayer> } | null; onSelectImageLayer: (value: { id: string; name: string; width: number; opacity: number; locked: boolean; isBase: boolean } | null) => void; onSelectCreativeLayer: (value: ({
     id: string;
     kind: 'text' | 'sticker' | 'shape';
     value: string;
@@ -281,6 +296,8 @@ export default function LayersWorkspace(props: {
         italic: currentCreative.italic ?? false,
         underline: currentCreative.underline ?? false,
         textAlign: currentCreative.textAlign ?? 'left',
+        tracking: currentCreative.tracking ?? DEFAULT_TEXT_SPACING.tracking,
+        lineSpacing: currentCreative.lineSpacing ?? DEFAULT_TEXT_SPACING.lineSpacing,
         fillColor: currentCreative.fillColor ?? '#7850eb',
         fillEnabled: currentCreative.fillEnabled ?? false,
         strokeWidth: currentCreative.strokeWidth ?? 3
@@ -304,6 +321,8 @@ export default function LayersWorkspace(props: {
     currentCreative?.italic,
     currentCreative?.underline,
     currentCreative?.textAlign,
+    currentCreative?.tracking,
+    currentCreative?.lineSpacing,
     currentCreative?.fillColor,
     currentCreative?.fillEnabled,
     currentCreative?.strokeWidth
@@ -335,7 +354,17 @@ export default function LayersWorkspace(props: {
   useEffect(() => { onSelectBackground({ type: background.type, color: background.color, url: background.url }); }, [background.type, background.color, background.url]);
 
   const stageRef = useRef<HTMLDivElement>(null);
-  const dragRef = useRef<{ id: string; x: number; y: number; startX: number; startY: number; recorded?: boolean } | null>(null);
+  const dragRef = useRef<(LayerDrag & {
+    element: HTMLElement; viewport: HTMLElement | null; cssWidth: number; cssHeight: number;
+    kind: 'image' | 'creative'; latest?: { x: number; y: number };
+  }) | null>(null);
+  useEffect(() => () => {
+    const drag = dragRef.current;
+    if (!drag) return;
+    drag.element.style.removeProperty('translate');
+    drag.viewport?.removeAttribute('data-moving-layer');
+    dragRef.current = null;
+  }, []);
   const writeQueue = useRef<Promise<void>>(Promise.resolve());
   const suspended = useRef(false);
   const pendingSaveTimer = useRef<number | null>(null);
@@ -348,6 +377,9 @@ export default function LayersWorkspace(props: {
   const current = layers.find(l => l.id === selected) || null;
   useEffect(() => { if (!hydrated || selected || creativeSelected || !layers.length) return; const target = layers.find(l => l.visible && !l.locked) ?? layers.find(l => l.visible); if (target) setSelected(target.id); }, [hydrated, layers, selected, creativeSelected]);
   const stack = stackOrder(layers, creative);
+  const layerMotion = useLayerMotion(JSON.stringify(stack.map(entry => entry.layer.id)), panelOpen && !panelCollapsed);
+  const inspectedLayer = currentCreative ?? current;
+  const layerEditsBlocked = !!inspectedLayer?.locked || busy || !ready || !hydrated;
   const rank = (id: string) => stack.findIndex(e => e.layer.id === id) + 1;
   useEffect(() => {
     onSelectImageLayer(current ? { id: current.id, name: current.name, width: current.width, opacity: current.opacity, locked: current.locked, isBase: current.x === 0 && current.y === 0 && current.width === 100 } : null);
@@ -437,6 +469,7 @@ export default function LayersWorkspace(props: {
     setPan({ x: v.panX + e.clientX - v.x, y: v.panY + e.clientY - v.y });
   };
   const wheelZoom = (e: WheelEvent<HTMLDivElement>) => {
+    if (dragRef.current || resizeRef.current || rotateRef.current) return;
     if (!e.ctrlKey && !e.metaKey) return;
     e.preventDefault(); onZoomChange(Math.min(1600, Math.max(50, zoom + (e.deltaY < 0 ? 4 : -4))));
   };
@@ -735,9 +768,9 @@ export default function LayersWorkspace(props: {
     const patch = Object.fromEntries(Object.entries(editCommand.patch).filter(([key]) => ['rotation', 'flipped', 'preset', 'brightness', 'contrast', 'saturation', 'lux', 'blur', 'temperature', 'highlights'].includes(key)));
     if (current && !current.locked && Object.keys(patch).some(k => current[k as keyof ImageLayer] !== patch[k])) { recordHistory('image-edits-' + Object.keys(patch).sort().join(',')); setLayers(prev => prev.map(l => l.id === selected && !l.locked ? { ...l, ...patch } : l)); }
   }, [editCommand, selected, hydrated]);
-  const addCreativeItem = (command: {seq:number; kind:'text'|'sticker'|'shape'; value:string; fontFamily?:string}, point?: {x:number;y:number}) => {
+  const addCreativeItem = (command: {seq:number; kind:'text'|'sticker'|'shape'; value:string; fontFamily?:string; fontSize?:number}, point?: {x:number;y:number}) => {
     if (!hydrated || !ready || busy) return;
-    const item: CreativeLayer = { id: `creative-${command.seq}`, kind: command.kind, value: command.value, name: command.kind === 'text' ? 'Văn bản' : command.kind === 'shape' ? 'Hình khối' : 'Sticker', x: point?.x ?? 35, y: point?.y ?? 35, width: command.kind === 'text' ? 45 : 20, fontSize: command.kind === 'sticker' ? 64 : 42, color: '#22283b', rotation: 0, visible: true, locked: false, opacity: 100, fontFamily: command.fontFamily || 'Arial' };
+    const item: CreativeLayer = { id: `creative-${command.seq}`, kind: command.kind, value: command.value, name: command.kind === 'text' ? 'Văn bản' : command.kind === 'shape' ? 'Hình khối' : 'Sticker', x: point?.x ?? 35, y: point?.y ?? 35, width: command.kind === 'text' ? 45 : 20, fontSize: command.kind === 'sticker' ? 64 : command.kind === 'text' ? Math.max(10,Math.min(180,command.fontSize??42)) : 42, color: '#22283b', rotation: 0, visible: true, locked: false, opacity: 100, fontFamily: command.fontFamily || 'Arial' };
     recordHistory('create-' + item.id); const order = stackOrder(layers, creative); const ranks = new Map(order.map((e, i) => [e.layer.id, i])); item.z = order.length; setLayers(v => v.map(x => ({ ...x, z: ranks.get(x.id) ?? x.z }))); setCreative(prev => [...prev.map(x => ({ ...x, z: ranks.get(x.id) ?? x.z })), item]); setSelected(null); setCreativeSelected(item.id); setEditingInline(null); onStatus(item.kind === 'text' ? 'Đã thêm chữ. Kéo để di chuyển, nhấp đúp để sửa.' : 'Đã thêm lớp. Kéo để di chuyển.');
   };
   useEffect(() => {
@@ -763,7 +796,7 @@ export default function LayersWorkspace(props: {
     addCreativeItem({...payload, seq: Date.now() + Math.random()}, point);
   };
 
-  const updateCreative = (id: string, patch: Partial<CreativeLayer>) => { if (creative.find(l => l.id === id)?.locked && patch.locked === undefined && patch.visible === undefined) return; recordHistory('creative-' + id); setCreative(prev => prev.map(l => l.id === id ? { ...l, ...patch } : l)); };
+  const updateCreative = (id: string, patch: Partial<CreativeLayer>) => { if (creative.find(l => l.id === id)?.locked && patch.locked === undefined && patch.visible === undefined) return; recordHistory(layerEditHistoryKey(id, patch)); setCreative(prev => prev.map(l => l.id === id ? { ...l, ...patch } : l)); };
   useEffect(() => {
     if (!creativeEditCommand || lastCreativeEditSeq.current === creativeEditCommand.seq || !hydrated) return;
     lastCreativeEditSeq.current = creativeEditCommand.seq;
@@ -782,6 +815,8 @@ export default function LayersWorkspace(props: {
       'italic',
       'underline',
       'textAlign',
+      'tracking',
+      'lineSpacing',
       'fillColor',
       'fillEnabled',
       'strokeWidth'
@@ -1034,6 +1069,7 @@ export default function LayersWorkspace(props: {
   };
   layerBridgeRef.current = {
     getMaskSourceKey,
+    fitView: () => { setPan({ x: 0, y: 0 }); onZoomChange(100); },
     exportSourceMask,
     addFaceStickers, flush: flushLayers, prepare: async () => { suspended.current = true; await flushLayers(); }, resume: () => { suspended.current = false; }, renderPng: () => exportPng(false), pickImage: () => fileRef.current?.click(), pickBackground: () => backgroundRef.current?.click(), applyCommands: applyN5Commands,
     addExistingImage: a => { if (!hydrated || !ready || a.projectId !== projectId) return; const l = newLayer({ assetId: a.assetId, url: a.url, originalFileName: a.originalFileName ?? null }, layers.length ? 50 : 100); recordHistory('library-' + Date.now()); const ranks = new Map(stack.map((e, i) => [e.layer.id, i])); l.z = stack.length; setLayers(v => [...v.map(x => ({ ...x, z: ranks.get(x.id) ?? x.z })), l]); setCreative(v => v.map(x => ({ ...x, z: ranks.get(x.id) ?? x.z }))); selectImage(l); onStatus('Đã thêm ảnh từ thư viện.'); },
@@ -1045,7 +1081,7 @@ export default function LayersWorkspace(props: {
     if (!hydrated || !ready || !originalAssetId || !originalUrl) return;
     setLayers(items => items.length ? items : [{ ...newLayer({ assetId: originalAssetId, url: originalUrl, originalFileName: originalName }, 100), cropRatio: 'Tự do' }]);
   }, [hydrated, ready, originalAssetId, originalUrl, originalName]);
-  const update = (id: string, patch: Partial<ImageLayer>) => { if (layers.find(l => l.id === id)?.locked && patch.locked === undefined && patch.visible === undefined) return; recordHistory('layer-' + id); setLayers(items => items.map(l => l.id === id ? { ...l, ...patch } : l)); };
+  const update = (id: string, patch: Partial<ImageLayer>) => { if (layers.find(l => l.id === id)?.locked && patch.locked === undefined && patch.visible === undefined) return; recordHistory(layerEditHistoryKey(id, patch)); setLayers(items => items.map(l => l.id === id ? { ...l, ...patch } : l)); };
   useEffect(() => {
     if (!imageLayerEditCommand || lastImageEditSeq.current === imageLayerEditCommand.seq || !hydrated) return;
     lastImageEditSeq.current = imageLayerEditCommand.seq;
@@ -1073,19 +1109,54 @@ export default function LayersWorkspace(props: {
     try { const uploaded = await assetApi.upload(projectId, file, 'IMAGE'); recordHistory('new-background'); setBackground({ type: 'image', color: '#ffffff', url: uploaded.url, assetId: uploaded.assetId }); onStatus('Đã tải ảnh nền vào Project. Nếu chưa nhìn thấy nền mới, hãy xóa nền ảnh chính bằng AI và áp dụng kết quả để lộ nền bên dưới.'); }
     catch (err) { console.error(err); onStatus('Không tải được ảnh nền lên Project.'); } finally { setBusy(false); }
   };
-  const deleteLayer = (id: string) => { recordHistory('delete-layer'); setLayers(v => v.filter(l => l.id !== id)); setSelected(v => v === id ? null : v); setDeleteTarget(null); };
-  const onDragStart = (e: PointerEvent<HTMLElement>, layer: ImageLayer) => {
-    if (layer.locked) { selectImage(layer); return; } if (hasBasePhoto(layer)) { selectImage(layer); return; } e.preventDefault(); e.currentTarget.setPointerCapture(e.pointerId);
-    dragRef.current = { id: layer.id, x: e.clientX, y: e.clientY, startX: layer.x, startY: layer.y }; selectImage(layer);
-  };
-  const onDragMove = (e: PointerEvent<HTMLElement>) => {
-    const d = dragRef.current, rect = stageRef.current?.getBoundingClientRect(); if (!d || !rect || rect.width <= 0 || rect.height <= 0) return;
-    if (!d.recorded) { if (Math.hypot(e.clientX - d.x, e.clientY - d.y) < 1) return; recordHistory('drag-image-' + Date.now()); d.recorded = true; }
-    setLayers(items => items.map(l => l.id === d.id ? { ...l, x: d.startX + (e.clientX - d.x) / rect.width * 100, y: d.startY + (e.clientY - d.y) / rect.height * 100 } : l));
-  };
-  const creativeDragRef = useRef<{ id: string; x: number; y: number; startX: number; startY: number; recorded?: boolean } | null>(null);
-  const dragCreativeStart = (e: PointerEvent<HTMLDivElement>, l: CreativeLayer) => { if (e.button !== 0 || spaceHeld) return; if (l.locked) { setSelected(null); setCreativeSelected(l.id); return; } setEditingInline(null); e.preventDefault(); e.currentTarget.setPointerCapture(e.pointerId); creativeDragRef.current = { id: l.id, x: e.clientX, y: e.clientY, startX: l.x, startY: l.y }; setSelected(null); setCreativeSelected(l.id); };
-  const dragCreativeMove = (e: PointerEvent<HTMLDivElement>) => { const d = creativeDragRef.current, rect = stageRef.current?.getBoundingClientRect(); if (!d || !rect || rect.width <= 0 || rect.height <= 0) return; if (!d.recorded) { if (Math.hypot(e.clientX - d.x, e.clientY - d.y) < 1) return; recordHistory('drag-creative-' + Date.now()); d.recorded = true; } setCreative(items => items.map(l => l.id === d.id ? { ...l, x: d.startX + (e.clientX - d.x) / rect.width * 100, y: d.startY + (e.clientY - d.y) / rect.height * 100 } : l)); };
+  const deleteLayer = (id: string) => { layerMotion.animateExit(id); recordHistory('delete-layer-' + id); setLayers(v => v.filter(l => l.id !== id)); setSelected(v => v === id ? null : v); setDeleteTarget(null); };
+  const [v7Guides, setV7Guides] = useState<{ x?: number; y?: number }>({});
+  function startLayerPointer(event: PointerEvent<HTMLElement>, layer: ImageLayer | CreativeLayer) {
+    if (event.button !== 0 || spaceHeld || dragRef.current || !stageRef.current) return;
+    if ('assetId' in layer) selectImage(layer);
+    else { setSelected(null); setCreativeSelected(layer.id); setEditingInline(null); }
+    if (layer.locked || ('assetId' in layer && hasBasePhoto(layer))) return;
+
+    const drag = measureLayerDrag(stageRef.current, event.currentTarget, layer, event.pointerId, event.clientX, event.clientY);
+    if (!drag) return;
+    event.preventDefault();
+    event.currentTarget.setPointerCapture(event.pointerId);
+    dragRef.current = { ...drag, element: event.currentTarget, viewport: stageRef.current.parentElement,
+      cssWidth: stageRef.current.offsetWidth, cssHeight: stageRef.current.offsetHeight,
+      kind: 'assetId' in layer ? 'image' : 'creative' };
+  }
+
+  function trackLayerPointer(event: PointerEvent<HTMLElement>) {
+    const drag = dragRef.current;
+    if (!drag || drag.pointer !== event.pointerId) return;
+    if (!drag.recorded) {
+      if (Math.hypot(event.clientX - drag.clientX, event.clientY - drag.clientY) < 1) return;
+      drag.recorded = true;
+      drag.viewport?.setAttribute('data-moving-layer', 'true');
+    }
+    const { x, y, guides } = moveLayerDrag(drag, event.clientX, event.clientY, event.altKey);
+    drag.latest = { x, y };
+    drag.element.style.translate = `${(x - drag.x) * drag.cssWidth / 100}px ${(y - drag.y) * drag.cssHeight / 100}px`;
+    setV7Guides(previous => previous.x === guides.x && previous.y === guides.y ? previous : guides);
+  }
+
+  function endLayerPointer(event: PointerEvent<HTMLElement>) {
+    const drag = dragRef.current;
+    if (drag?.pointer !== event.pointerId) return;
+    dragRef.current = null;
+    const position = drag.latest;
+    if (position && (position.x !== drag.x || position.y !== drag.y)) {
+      // Commit the saved coordinates before clearing the visual offset in the same frame.
+      flushSync(() => {
+        recordHistory(`drag-${drag.kind}-${Date.now()}`);
+        if (drag.kind === 'image') setLayers(items => items.map(item => item.id === drag.id ? { ...item, ...position } : item));
+        else setCreative(items => items.map(item => item.id === drag.id ? { ...item, ...position } : item));
+        setV7Guides({});
+      });
+    } else setV7Guides({});
+    drag.element.style.removeProperty('translate');
+    drag.viewport?.removeAttribute('data-moving-layer');
+  }
   const move = (id: string, delta: number) => {
     const copy = stackOrder(layers, creative), index = copy.findIndex(e => e.layer.id === id), at = index + delta;
     if (index < 0 || at < 0 || at >= copy.length || copy[index].layer.locked) return;
@@ -1125,12 +1196,8 @@ export default function LayersWorkspace(props: {
 
     const rect = e.currentTarget.getBoundingClientRect();
 
-    setDropTarget({
-      id,
-      position: e.clientY < rect.top + rect.height / 2
-        ? 'above'
-        : 'below'
-    });
+    const position = e.clientY < rect.top + rect.height / 2 ? 'above' : 'below';
+    setDropTarget(previous => previous?.id === id && previous.position === position ? previous : { id, position });
   };
 
   const endLayerDrag = () => {
@@ -1331,6 +1398,7 @@ export default function LayersWorkspace(props: {
 
     onStatus('Đã nhân bản lớp ảnh.');
   };
+  useEffect(()=>{const keyboard=(ev:KeyboardEvent)=>{if(!active||busy||selectionMode||cropMode||drawingSettings||props.regionSelection||props.maskOverlay||props.makeupFaceSelection||faceStickerDraft||editingInline||!currentCreative||currentCreative.locked||frameId(currentCreative))return;const target=ev.target as HTMLElement|null;if(target?.closest('input,textarea,select,button,[contenteditable=true],[role=dialog]'))return;if((ev.ctrlKey||ev.metaKey)&&ev.key.toLowerCase()==='d'){ev.preventDefault();duplicateCreative(currentCreative.id);return;}if(ev.ctrlKey||ev.metaKey||ev.altKey)return;const dirs:Record<string,[number,number]>={ArrowLeft:[-1,0],ArrowRight:[1,0],ArrowUp:[0,-1],ArrowDown:[0,1]};const dir=dirs[ev.key];if(!dir)return;const rect=stageRef.current?.getBoundingClientRect();if(!rect?.width||!rect.height)return;ev.preventDefault();const step=ev.shiftKey?10:1;updateCreative(currentCreative.id,{x:currentCreative.x+dir[0]*step/rect.width*100,y:currentCreative.y+dir[1]*step/rect.height*100});};window.addEventListener('keydown',keyboard);return()=>window.removeEventListener('keydown',keyboard);});
   const outputPixels = (() => {
     if (!nativePixels || !primaryPhoto) return null;
     if (!hasBasePhoto(primaryPhoto)) return { width: Math.max(1, canvasWidth || 1024), height: Math.max(1, Math.round((canvasWidth || 1024) / aspect)) };
@@ -1499,12 +1567,13 @@ export default function LayersWorkspace(props: {
             const align = isText ? (l.textAlign ?? 'left') : 'left';
 
             const maxWidth = Math.max(10, w * l.width / 100);
-            const lineHeight = font * 1.48;
+            const lineHeight = font * (isText ? (l.lineSpacing ?? DEFAULT_TEXT_SPACING.lineSpacing) / 100 : 1.48);
 
             ctx.font = `${italic ? 'italic ' : ''}${bold ? 'bold ' : ''}${font}px "${(l.fontFamily || 'Arial').replaceAll('"', '')}", sans-serif`;
 
             ctx.textBaseline = 'top';
             ctx.textAlign = align;
+            if (isText) ctx.letterSpacing = `${font * (l.tracking ?? DEFAULT_TEXT_SPACING.tracking) / 100}px`;
 
             const wrapped = wrapCreativeLines(ctx, l.value, maxWidth);
 
@@ -1584,7 +1653,14 @@ export default function LayersWorkspace(props: {
       const blob = await new Promise<Blob | null>(r => canvas.toBlob(r, 'image/png'));
       if (!blob) throw new Error('PNG export failed');
       if (download) {
-        const url = URL.createObjectURL(blob); const a = document.createElement('a'); a.href = url; a.download = `${projectName.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-zA-Z0-9_-]+/g, '-').replace(/^-|-$/g, '') || 'project'}.png`; a.click(); window.setTimeout(() => URL.revokeObjectURL(url), 1500);
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement('a');
+        link.href = url;
+        link.download = `${projectName.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-zA-Z0-9_-]+/g, '-').replace(/^-|-$/g, '') || 'project'}.png`;
+        document.body.appendChild(link);
+        link.click();
+        link.remove();
+        window.setTimeout(() => URL.revokeObjectURL(url), 1500);
         onStatus(`Đã xuất ${w}×${h} PNG theo tên Project, gồm ảnh, chữ, sticker và nền.`);
       }
       return blob;
@@ -1668,6 +1744,13 @@ export default function LayersWorkspace(props: {
     onStatus('Đã tẩy phần nét vẽ được chọn.');
   };
   const cropReady = Boolean(cropMode && primaryPhoto && nativePixels && hasBasePhoto(primaryPhoto) && !primaryPhoto.locked && isQuarterTurn(primaryPhoto.rotation));
+  const comparison = props.comparison && current?.visible && current.assetId === props.comparison.assetId ? props.comparison : null;
+  const [compareError, setCompareError] = useState('');
+  const comparisonSource = useImageDimensions(comparison?.beforeUrl ?? null, setCompareError);
+  const comparisonResult = useImageDimensions(comparison?.afterUrl ?? null, setCompareError);
+  const showComparison = Boolean(comparison);
+  const comparisonPhoto = useRef<HTMLDivElement>(null);
+  const comparisonReady = !!comparisonSource && (!!comparisonResult || (comparison && comparison.afterUrl === props.makeupPreview?.url));
   return <>
     <input type="file" ref={fileRef} accept="image/png,image/jpeg,image/webp" hidden onChange={e => void addFile(e)} />
     <input type="file" ref={backgroundRef} accept="image/png,image/jpeg,image/webp" hidden onChange={e => void addBackgroundFile(e)} />
@@ -1693,25 +1776,40 @@ export default function LayersWorkspace(props: {
       </div>
       {!layers.length && !creative.length && <div className="v43-photo-onboard"><ImagePlus size={32} /><h2>Chọn ảnh để bắt đầu chỉnh sửa</h2><p>Ảnh đầu tiên sẽ làm lớp ảnh gốc. Khung làm việc tự theo tỷ lệ ảnh, không ép nền trắng.</p><button type="button" onClick={onRequestOriginalImage} disabled={!ready || busy}>Chọn ảnh từ máy</button></div>}
       <div className="n1-stage-viewport" style={{ width: `min(100%, ${Math.max(10, Math.round(90 * aspect))}cqh)`, transform: `translate(${pan.x}px,${pan.y}px) scale(${zoom / 100})`, visibility: !layers.length && !creative.length ? 'hidden' : undefined }}>
-        <div ref={stageRef} className="n1-layer-stage" onDragOver={onCreativeDragOver} onDrop={onCreativeDrop} style={{ background: background.type === 'color' ? background.color : 'transparent', aspectRatio: String(aspect), filter: FILTER_MAP[groupFilter] ?? 'none' }}>
+        <div ref={stageRef} className="n1-layer-stage" onDragOver={onCreativeDragOver} onDrop={onCreativeDrop} style={{ background: background.type === 'color' ? background.color : undefined, aspectRatio: String(aspect), filter: FILTER_MAP[groupFilter] ?? 'none' }}>
           {background.type === 'image' && background.url && <img className="n1-background-image" src={background.url} alt="Ảnh nền" draggable={false} />}
-          {layers.filter(l => l.visible).map(l => <img key={l.id} data-n2-layer-id={l.id} draggable={false} alt={l.name} src={props.makeupPreview?.assetId === l.assetId && selected === l.id ? props.makeupPreview.url : l.url}
-            className={`n1-layer-canvas-image ${selected === l.id ? 'selected' : ''}`} style={{ left: hasBasePhoto(l) ? '0%' : `${l.x}%`, top: hasBasePhoto(l) ? '0%' : `${l.y}%`, width: `${l.width}%`, height: hasBasePhoto(l) ? '100%' : undefined, objectFit: hasBasePhoto(l) ? 'cover' : undefined, opacity: l.opacity / 100, zIndex: rank(l.id), cursor: l.locked ? 'default' : 'grab', filter: imageFilter(l), transform: imageTransform(l), ...(hasBasePhoto(l) ? cropStyle(l) : {}) }}
-            onPointerDown={e => onDragStart(e, l)} onPointerMove={onDragMove} onPointerUp={() => { dragRef.current = null }} onPointerCancel={() => { dragRef.current = null }} />)}
+          {layers.filter(l => l.visible).map(l => {
+            const base = hasBasePhoto(l);
+            const comparing = selected === l.id ? comparison : null;
+            const imageStyle = { left: base ? '0%' : `${l.x}%`, top: base ? '0%' : `${l.y}%`, width: `${l.width}%`, height: base ? '100%' : undefined, objectFit: base ? 'cover' as const : undefined, opacity: l.opacity / 100, filter: imageFilter(l), transform: imageTransform(l), ...(base ? cropStyle(l) : {}) };
+            const source = !comparing && selected === l.id && props.makeupPreview?.assetId === l.assetId ? props.makeupPreview.url : l.url;
+            if (comparing && comparisonSource && comparisonReady) {
+              const compareStyle = base ? imageStyle : { ...imageStyle, aspectRatio: `${comparisonSource.w} / ${comparisonSource.h}`, objectFit: 'fill' as const };
+              return <div key={l.id} ref={comparisonPhoto} className="v8-compare-photo" style={{ zIndex: rank(l.id) }}>
+                <div className="v8-compare-before"><img className="n1-layer-canvas-image" style={compareStyle} src={comparing.beforeUrl} alt="Ảnh trước chỉnh sửa" draggable={false} /></div>
+                <div className="v8-compare-after v9-compare-after"><img className="n1-layer-canvas-image" style={compareStyle} src={comparing.afterUrl} alt="Ảnh sau chỉnh sửa" draggable={false} /></div>
+              </div>;
+            }
+            return <img key={l.id} data-n2-layer-id={l.id} draggable={false} alt={l.name} src={source}
+              className={`n1-layer-canvas-image ${selected === l.id ? 'selected' : ''}`} style={{ ...imageStyle, zIndex: rank(l.id), cursor: l.locked ? 'default' : 'grab' }}
+              onPointerDown={event => startLayerPointer(event, l)} onPointerMove={trackLayerPointer} onPointerUp={endLayerPointer} onPointerCancel={endLayerPointer} onLostPointerCapture={endLayerPointer} />;
+          })}
 
 
-          {creative.filter(l => l.visible && !frameId(l)).map(l => <div key={l.id} data-n2-layer-id={l.id} className={`n1-creative-object ${creativeSelected === l.id ? 'selected' : ''}`} onPointerDown={e => dragCreativeStart(e, l)} onPointerMove={dragCreativeMove} onPointerUp={() => { creativeDragRef.current = null }} onPointerCancel={() => { creativeDragRef.current = null }}
+          {creative.filter(l => l.visible && !frameId(l)).map(l => <div key={l.id} data-n2-layer-id={l.id} className={`n1-creative-object ${creativeSelected === l.id ? 'selected' : ''}`} onPointerDown={event => startLayerPointer(event, l)} onPointerMove={trackLayerPointer} onPointerUp={endLayerPointer} onPointerCancel={endLayerPointer} onLostPointerCapture={endLayerPointer}
             style={{
               left: `${l.x}%`, top: `${l.y}%`, width: `${l.width}%`, color: l.color, opacity: l.opacity / 100, fontSize: `${l.fontSize / 1024 * 100}cqw`, fontFamily: l.fontFamily || 'Arial', lineHeight: 1.48, overflowWrap: 'break-word', wordBreak: 'normal', transform: `rotate(${l.rotation}deg)`, transformOrigin: '0 0', fontWeight: l.kind === 'text' && (l.bold ?? true) ? 700 : 400,
               fontStyle: l.kind === 'text' && l.italic ? 'italic' : 'normal',
               textDecoration: l.kind === 'text' && l.underline ? 'underline' : 'none',
-              textAlign: l.kind === 'text' ? (l.textAlign ?? 'left') : undefined, zIndex: rank(l.id), cursor: l.locked ? 'default' : 'grab'
+              textAlign: l.kind === 'text' ? (l.textAlign ?? 'left') : undefined,
+              ...(l.kind === 'text' ? { letterSpacing: `${(l.tracking ?? DEFAULT_TEXT_SPACING.tracking) / 100}em`, lineHeight: (l.lineSpacing ?? DEFAULT_TEXT_SPACING.lineSpacing) / 100 } : {}),
+              zIndex: rank(l.id), cursor: l.locked ? 'default' : 'grab'
             }} onDoubleClick={() => { if (!l.locked && l.kind === 'text') setEditingInline(l.id) }}>
             {editingInline === l.id && (l.kind === 'text' || l.kind === 'sticker') ?
               <textarea ref={inlineRef} className="n1-inline-editor" rows={l.kind === 'text' ? 3 : 1} value={l.value}
                 onPointerDown={e => e.stopPropagation()} onChange={e => updateCreative(l.id, { value: e.target.value })}
                 onBlur={() => setEditingInline(null)} onKeyDown={e => { if (e.key === 'Escape') { e.stopPropagation(); setEditingInline(null) } }} />
-              : l.kind === 'text' ? <span style={{ whiteSpace: 'pre-wrap', overflowWrap: 'break-word', wordBreak: 'normal', lineHeight: 1.48 }}>{l.value}</span> : l.kind === 'sticker' ? (
+              : l.kind === 'text' ? <span style={{ whiteSpace: 'pre-wrap', overflowWrap: 'break-word', wordBreak: 'normal' }}>{l.value}</span> : l.kind === 'sticker' ? (
                 <span
                   style={{
                     display: 'inline-block',
@@ -1748,12 +1846,18 @@ export default function LayersWorkspace(props: {
               </svg>}
           </div>)}
 
+          {v7Guides.x!==undefined&&<i className="v7-guide v7-guide-x" style={{left:v7Guides.x+'%'}}/>}{v7Guides.y!==undefined&&<i className="v7-guide v7-guide-y" style={{top:v7Guides.y+'%'}}/>}
+          {(v7Guides.x === 50 || v7Guides.y === 50) && <span className="v9-snap-status" aria-hidden="true">{v7Guides.x === 50 && v7Guides.y === 50 ? 'Căn giữa' : v7Guides.x === 50 ? 'Giữa theo chiều ngang' : 'Giữa theo chiều dọc'}</span>}
           {creative.filter(l=>l.visible && frameId(l)).map(l=><FrameLayerPreview key={l.id} id={frameId(l)!} aspect={aspect} z={rank(l.id)} opacity={l.opacity}/>)}
           {facePlacements.map(p => { const preset = readFaceSticker(p.value); return preset ? <div key={`${p.faceIndex}-${p.value}`} className="n51-preview" style={{ left: `${p.x}%`, top: `${p.y}%`, width: `${p.width}%`, opacity: p.opacity / 100, transform: `rotate(${p.rotation}deg)` }}><FaceStickerArt parts={preset.parts} /></div> : null; })}
           {drawingSettings && layers.length > 0 && !spaceHeld && <InkOverlay settings={drawingSettings} aspect={aspect} onStroke={addInk} onErase={eraseInk} />}
+          {showComparison && comparisonReady && <CompareHandle key={selected} onSplit={split => comparisonPhoto.current?.style.setProperty('--compare-split', `${split}%`)} />}
+          {comparison && !comparisonReady && <span className="v9-compare-message" role="status">
+            {compareError === comparison.beforeUrl || compareError === comparison.afterUrl ? 'Không mở được ảnh so sánh. Đóng so sánh để tiếp tục chỉnh sửa.' : 'Đang tải ảnh so sánh…'}
+          </span>}
         </div>
 
-        {makeupSelection && makeupFaceBoxes.length > 0 && !spaceHeld && (
+        {makeupSelection && makeupFaceBoxes.length > 0 && !spaceHeld && !showComparison && (
           <FaceSelectionOverlay
             boxes={makeupFaceBoxes}
             aspect={aspect}
@@ -1786,7 +1890,7 @@ export default function LayersWorkspace(props: {
           />
         )}
 
-        {current && current.visible && !current.locked && !hasBasePhoto(current) && !spaceHeld && !drawingSettings && !props.regionSelection && !props.maskOverlay && (
+        {current && current.visible && !current.locked && !hasBasePhoto(current) && !showComparison && !spaceHeld && !drawingSettings && !props.regionSelection && !props.maskOverlay && (
           <TransformControls
             key={current.id}
             stageRef={stageRef}
@@ -1838,222 +1942,84 @@ export default function LayersWorkspace(props: {
     <aside className={`n1-layers-panel ${panelCollapsed ? 'n1-panel-collapsed' : ''}`} aria-label="Bảng lớp" style={{ display: panelOpen ? undefined : 'none' }}>
       <div className="n1-layers-title"><strong><Layers3 size={17} /> <span>Các lớp</span></strong><small>{layers.length + creative.length} lớp</small><button className="n1-panel-toggle" type="button" onClick={() => setPanelCollapsed(v => !v)} title={panelCollapsed ? 'Mở bảng lớp' : 'Thu gọn bảng lớp'}>{panelCollapsed ? <PanelRightOpen size={17} /> : <PanelRightClose size={17} />}</button></div>
       <div className="n1-layers-controls"><button onClick={() => { if (!layers.length) onRequestOriginalImage(); else fileRef.current?.click(); }} disabled={!ready || busy} title="Thêm ảnh vào Project"><ImagePlus size={16} /> Thêm ảnh</button></div>
-      <div className="n1-layer-list-head">Danh sách lớp <small>Trên cùng → dưới cùng</small></div>
-      <div className="n1-layer-items">{[...stack].reverse().map(entry => entry.kind === 'creative' ? ((l: CreativeLayer) => <div key={l.id} className={`n1-layer-item
-  ${creativeSelected === l.id ? 'active' : ''}
-  ${draggingLayerId === l.id ? 'n2-layer-dragging' : ''}
-  ${dropTarget?.id === l.id ? `n2-drop-${dropTarget.position}` : ''}
-`}
-        draggable={!l.locked}
-        onDragStart={e => startLayerDrag(e, l.id)}
-        onDragOver={e => overLayerDrag(e, l.id)}
-        onDrop={e => dropLayer(e, l.id)}
-        onDragEnd={endLayerDrag} role="button" tabIndex={0} aria-pressed={creativeSelected === l.id} onKeyDown={e => { if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); setSelected(null); setCreativeSelected(l.id) } }} onClick={() => { setSelected(null); setCreativeSelected(l.id) }}>
-        <span className="n1-creative-thumb">{frameId(l) ? <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"/><rect x="7" y="7" width="10" height="10" rx="1"/></svg> : l.kind === 'text' ? <Type size={18} /> : l.kind === 'shape' ? <Shapes size={18} /> : <Sticker size={18} />}</span><div className="n1-layer-info"><strong title={l.name}>{l.name}</strong><small title={frameId(l) ? frameLabel(frameId(l)!) : (readFaceSticker(l.value)?.name ?? (readInk(l.value) ? 'Nét vẽ tự do' : l.value))}>{frameId(l) ? frameLabel(frameId(l)!) : (readFaceSticker(l.value)?.name ?? (readInk(l.value) ? 'Nét vẽ tự do' : l.value))}</small></div>
-        <button type="button" title="Ẩn/hiện" onClick={e => { e.stopPropagation(); updateCreative(l.id, { visible: !l.visible }) }}>{l.visible ? <Eye size={15} /> : <EyeOff size={15} />}</button>
-      </div>)(entry.layer) : ((l: ImageLayer) => <div key={l.id} className={`n1-layer-item
-  ${selected === l.id ? 'active' : ''}
-  ${draggingLayerId === l.id ? 'n2-layer-dragging' : ''}
-  ${dropTarget?.id === l.id ? `n2-drop-${dropTarget.position}` : ''}
-`}
-        draggable={!l.locked}
-        onDragStart={e => startLayerDrag(e, l.id)}
-        onDragOver={e => overLayerDrag(e, l.id)}
-        onDrop={e => dropLayer(e, l.id)}
-        onDragEnd={endLayerDrag} role="button" tabIndex={0} aria-pressed={selected === l.id} onKeyDown={e => { if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); selectImage(l) } }} onClick={() => selectImage(l)}>
-        <img src={l.url} alt="" /><div className="n1-layer-info"><strong title={l.name}>{l.name}</strong><small>{l.locked ? 'Đã khóa' : 'Lớp ảnh'}</small></div>
-        <button type="button" title={l.visible ? 'Ẩn layer' : 'Hiện layer'} onClick={e => { e.stopPropagation(); update(l.id, { visible: !l.visible }) }}>{l.visible ? <Eye size={15} /> : <EyeOff size={15} />}</button>
-      </div>)(entry.layer))}
-        {background.type !== 'transparent' && <div className="n1-layer-item v46-background-layer" title="Nền nằm dưới tất cả các lớp ảnh">
-          {background.type === 'image' && background.url ? <img src={background.url} alt="Nền đang dùng" /> : <span className="v46-background-swatch" style={{ background: background.color }} />}
-          <div className="n1-layer-info"><strong>Nền {background.type === 'image' ? 'hình ảnh' : 'màu'}</strong><small>Dưới cùng · Toàn bố cục</small></div>
+      <div className="n1-layer-list-head">Thứ tự lớp <small title="Kéo để sắp xếp hoặc dùng Alt + mũi tên trên lớp.">Trên → dưới</small></div>
+      <div className="n1-layer-items" ref={layerMotion.list} role="list" aria-label="Thứ tự lớp">
+        {!stack.length && <p className="v9-layer-empty">Các lớp sẽ xuất hiện ở đây khi bạn thêm ảnh hoặc đồ họa.</p>}
+        {[...stack].reverse().map(entry => {
+          const layer = entry.layer;
+          const art = entry.kind === 'creative' ? entry.layer : null;
+          const frame = art ? frameId(art) : null;
+          const ink = !!art && !!readInk(art.value);
+          const face = art ? readFaceSticker(art.value) : null;
+          const tone = !art ? 'photo' : frame ? 'frame' : ink ? 'ink' : face ? 'sticker' : art.kind;
+          const descriptor = { photo: 'Ảnh', frame: 'Khung ảnh', ink: 'Nét vẽ', sticker: 'Sticker', text: 'Văn bản', shape: 'Hình khối' }[tone];
+          const ThumbnailIcon = frame ? Frame : ink ? Paintbrush : tone === 'sticker' ? Sticker : tone === 'text' ? Type : Shapes;
+          const apply = (patch: { name?: string; visible?: boolean; locked?: boolean }) => {
+            if (art) updateCreative(layer.id, patch);
+            else update(layer.id, patch);
+          };
+          return <LayerRow key={layer.id} id={layer.id} name={layer.name} label={descriptor} tone={tone}
+            detail={frame ? frameLabel(frame) : face?.name ?? (art?.kind === 'text' ? art.value : undefined)}
+            thumbnail={entry.kind === 'image' ? <img src={entry.layer.url} alt="" loading="lazy" draggable={false} /> :
+              art?.kind === 'shape' && !frame && !ink && !face ? <svg viewBox="0 0 100 100" aria-hidden="true"><path d={shapePath(art.value)} fill={art.fillEnabled ? art.fillColor ?? 'currentColor' : 'none'} stroke="currentColor" strokeWidth="7" strokeLinejoin="round" /></svg> :
+                art?.kind === 'sticker' ? <span className="v9-layer-sticker">{art.value}</span> : <ThumbnailIcon size={17} />}
+            active={art ? creativeSelected === layer.id : selected === layer.id} visible={layer.visible} locked={layer.locked}
+            disabled={busy || !ready || !hydrated} dragging={draggingLayerId === layer.id}
+            insertion={dropTarget?.id === layer.id ? dropTarget.position : undefined}
+            onSelect={() => {
+              if (entry.kind === 'image') selectImage(entry.layer);
+              else { setSelected(null); setCreativeSelected(layer.id); }
+            }}
+            onRename={name => apply({ name })} onVisibility={() => apply({ visible: !layer.visible })}
+            onLock={() => apply({ locked: !layer.locked })} onMove={delta => move(layer.id, delta)}
+            onDragStart={event => startLayerDrag(event, layer.id)} onDragOver={event => overLayerDrag(event, layer.id)}
+            onDrop={event => dropLayer(event, layer.id)} onDragEnd={endLayerDrag} />;
+        })}
+        {background.type !== 'transparent' && <div className="n1-layer-item v46-background-layer" role="listitem" title="Nền nằm dưới tất cả các lớp ảnh">
+          {background.type === 'image' && background.url ? <img src={background.url} alt="" /> : <span className="v46-background-swatch" style={{ background: background.color }} />}
+          <div className="n1-layer-info"><strong>Nền {background.type === 'image' ? 'hình ảnh' : 'màu'}</strong><small>Dưới tất cả các lớp</small></div>
           <button type="button" onClick={() => backgroundRef.current?.click()} title="Thay nền bằng ảnh">Đổi</button>
         </div>}
       </div>
-      {currentCreative && <div className="n1-layer-manager-actions">
-        <label className="n2-layer-name">
-          Tên lớp
-          <input
-            type="text"
-            maxLength={90}
-            value={currentCreative.name}
-            disabled={currentCreative.locked}
-            onChange={e => updateCreative(currentCreative.id, {
-              name: e.target.value
-            })}
-          />
-        </label>
-
-        <label className="n64-layer-opacity">
-          <span>Độ đục <b>{currentCreative.opacity}%</b></span>
-          <input type="range" min="0" max="100" step="1" aria-label="Độ đục lớp"
-            value={currentCreative.opacity} disabled={currentCreative.locked || busy || !ready || !hydrated}
-            onChange={e => updateCreative(currentCreative.id, { opacity: Number(e.target.value) })} />
-        </label>
-
-        <div className="n1-layer-actions">
-          <button
-            type="button"
-            title="Nhân bản lớp"
-            aria-label="Nhân bản lớp"
-            disabled={currentCreative.locked || !!frameId(currentCreative)}
-            onClick={() => duplicateCreative(currentCreative.id)}
-          >
-            <Copy size={16} />
-          </button>
-
-          <button
-            title="Đưa lên"
-            disabled={currentCreative.locked || rank(currentCreative.id) === stack.length}
-            onClick={() => move(currentCreative.id, 1)}
-          >
-            <ArrowUp size={16} />
-          </button>
-
-          <button
-            title="Đưa xuống"
-            disabled={currentCreative.locked || rank(currentCreative.id) === 1}
-            onClick={() => move(currentCreative.id, -1)}
-          >
-            <ArrowDown size={16} />
-          </button>
-
-          <button
-            type="button"
-            title="Đưa lên trên cùng"
-            disabled={currentCreative.locked || rank(currentCreative.id) === stack.length}
-            onClick={() => moveToEdge(currentCreative.id, 'top')}
-          >
-            <ChevronsUp size={16} />
-          </button>
-
-          <button
-            type="button"
-            title="Đưa xuống dưới cùng"
-            disabled={currentCreative.locked || rank(currentCreative.id) === 1}
-            onClick={() => moveToEdge(currentCreative.id, 'bottom')}
-          >
-            <ChevronsDown size={16} />
-          </button>
-
-          <button
-            type="button"
-            title={currentCreative.locked ? 'Mở khóa' : 'Khóa'}
-            onClick={() => updateCreative(currentCreative.id, {
-              locked: !currentCreative.locked
-            })}
-          >
-            {currentCreative.locked ? <Lock size={16} /> : <Unlock size={16} />}
-          </button>
-
-          <button
-            type="button"
-            title="Xóa lớp"
-            disabled={currentCreative.locked}
-            onClick={() => {
-              recordHistory('delete-creative');
-              setCreative(v => v.filter(x => x.id !== currentCreative.id));
-              setCreativeSelected(null);
-            }}
-          >
-            <Trash2 size={16} />
-          </button>
+      {inspectedLayer && <div className="n1-layer-manager-actions v9-layer-inspector">
+        <div className="v9-inspector-header">
+          <strong title={inspectedLayer.name}>{inspectedLayer.name || 'Lớp đang chọn'}</strong>
+          {inspectedLayer.locked && <small>Đã khóa</small>}
         </div>
-      </div>}
-
-      {current && <div className="n1-layer-manager-actions">
-        <label className="n2-layer-name">
-          Tên lớp
-          <input type="text" maxLength={90} value={current.name}
-            title={current.name} aria-label="Tên lớp ảnh" disabled={current.locked || busy || !ready || !hydrated}
-            onChange={e => update(current.id, { name: e.target.value })} />
-        </label>
         <label className="n64-layer-opacity">
-          <span>Độ đục <b>{current.opacity}%</b></span>
-          <input type="range" min="0" max="100" step="1" aria-label="Độ đục lớp"
-            value={current.opacity} disabled={current.locked || busy || !ready || !hydrated}
-            onChange={e => update(current.id, { opacity: Number(e.target.value) })} />
+          <span>Độ đục <b>{inspectedLayer.opacity}%</b></span>
+          <input type="range" min={0} max={100} aria-label="Độ đục lớp" value={inspectedLayer.opacity} disabled={layerEditsBlocked}
+            onChange={event => {
+              const opacity = Number(event.target.value);
+              if (currentCreative) updateCreative(inspectedLayer.id, { opacity });
+              else update(inspectedLayer.id, { opacity });
+            }} />
         </label>
-
-
-        <div className="n1-layer-actions">
-          <button
-            type="button"
-            title="Nhân bản lớp ảnh"
-            aria-label="Nhân bản lớp ảnh"
-            disabled={current.locked}
-            onClick={() => duplicateImage(current.id)}
-          >
-            <Copy size={16} />
-          </button>
-
-          <button
-            title="Đưa lên"
-            aria-label="Đưa lớp lên"
-            disabled={current.locked || rank(current.id) === stack.length}
-            onClick={() => move(current.id, 1)}
-          >
-            <ArrowUp size={16} />
-          </button>
-
-          <button
-            title="Đưa xuống"
-            aria-label="Đưa lớp xuống"
-            disabled={current.locked || rank(current.id) === 1}
-            onClick={() => move(current.id, -1)}
-          >
-            <ArrowDown size={16} />
-          </button>
-
-          <button
-            type="button"
-            title="Đưa lên trên cùng"
-            disabled={current.locked || rank(current.id) === stack.length}
-            onClick={() => moveToEdge(current.id, 'top')}
-          >
-            <ChevronsUp size={16} />
-          </button>
-
-          <button
-            type="button"
-            title="Đưa xuống dưới cùng"
-            disabled={current.locked || rank(current.id) === 1}
-            onClick={() => moveToEdge(current.id, 'bottom')}
-          >
-            <ChevronsDown size={16} />
-          </button>
-
-          <button
-            title={current.locked ? 'Mở khóa' : 'Khóa lớp'}
-            onClick={() => update(current.id, {
-              locked: !current.locked
-            })}
-          >
-            {current.locked ? <Lock size={16} /> : <Unlock size={16} />}
-          </button>
-
-          <button
-            title="Xóa lớp khỏi bố cục"
-            disabled={current.locked}
-            onClick={() => setDeleteTarget(current.id)}
-          >
-            <Trash2 size={16} />
-          </button>
+        <div className="n1-layer-actions" role="group" aria-label="Thao tác lớp đang chọn">
+          <button type="button" title="Nhân bản lớp" aria-label="Nhân bản lớp" disabled={layerEditsBlocked || !!(currentCreative && frameId(currentCreative))}
+            onClick={() => currentCreative ? duplicateCreative(inspectedLayer.id) : duplicateImage(inspectedLayer.id)}><Copy size={16} /></button>
+          <button type="button" title="Đưa lớp lên" aria-label="Đưa lớp lên" disabled={layerEditsBlocked || rank(inspectedLayer.id) === stack.length}
+            onClick={() => move(inspectedLayer.id, 1)}><ArrowUp size={16} /></button>
+          <button type="button" title="Đưa lớp xuống" aria-label="Đưa lớp xuống" disabled={layerEditsBlocked || rank(inspectedLayer.id) === 1}
+            onClick={() => move(inspectedLayer.id, -1)}><ArrowDown size={16} /></button>
+          <button type="button" title="Đưa lên trên cùng" aria-label="Đưa lên trên cùng" disabled={layerEditsBlocked || rank(inspectedLayer.id) === stack.length}
+            onClick={() => moveToEdge(inspectedLayer.id, 'top')}><ChevronsUp size={16} /></button>
+          <button type="button" title="Đưa xuống dưới cùng" aria-label="Đưa xuống dưới cùng" disabled={layerEditsBlocked || rank(inspectedLayer.id) === 1}
+            onClick={() => moveToEdge(inspectedLayer.id, 'bottom')}><ChevronsDown size={16} /></button>
+          <button type="button" className="v9-layer-delete" title="Xóa lớp" aria-label="Xóa lớp" disabled={layerEditsBlocked} onClick={() => {
+            if (!currentCreative) { setDeleteTarget(inspectedLayer.id); return; }
+            layerMotion.animateExit(inspectedLayer.id);
+            recordHistory('delete-creative-' + inspectedLayer.id);
+            setCreative(items => items.filter(item => item.id !== inspectedLayer.id));
+            setCreativeSelected(null);
+          }}><Trash2 size={16} /></button>
         </div>
-
-        {deleteTarget === current.id && (
+        {deleteTarget === inspectedLayer.id && !currentCreative && (
           <div className="n1-layer-confirm">
-            Xóa lớp “{current.name}” khỏi bố cục? Asset gốc vẫn lưu trong Project.
+            <p>Xóa “{inspectedLayer.name}” khỏi bố cục? Ảnh gốc vẫn còn trong dự án.</p>
             <div>
-              <button onClick={() => setDeleteTarget(null)}>
-                Hủy
-              </button>
-              <button
-                className="danger"
-                onClick={() => deleteLayer(current.id)}
-              >
-                Xóa lớp
-              </button>
+              <button type="button" onClick={() => setDeleteTarget(null)}>Hủy</button>
+              <button type="button" className="danger" disabled={layerEditsBlocked} onClick={() => deleteLayer(inspectedLayer.id)}>Xóa lớp</button>
             </div>
           </div>
         )}

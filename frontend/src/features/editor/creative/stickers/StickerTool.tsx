@@ -241,20 +241,19 @@ export default function StickerTool({
     <div className="sticker-tool">
       <h3>Thư viện sticker</h3>
 
-      <p>{filteredStickers.length} sticker · Kéo vào ảnh hoặc chọn rồi bấm Thêm.</p>
-
-      <label htmlFor="sticker-search">Tìm kiếm</label>
       <input
         id="sticker-search"
+        className="v7-search"
         type="search"
-        placeholder="Tìm theo tên sticker..."
+        placeholder="Tìm sticker…"
+        aria-label="Tìm sticker"
         value={search}
         onChange={(event) => setSearch(event.target.value)}
       />
 
-      <label htmlFor="sticker-category">Danh mục</label>
       <select
         id="sticker-category"
+        aria-label="Danh mục sticker"
         value={category}
         onChange={(event) =>
           setCategory(event.target.value as StickerCategory)
@@ -267,16 +266,7 @@ export default function StickerTool({
         ))}
       </select>
 
-      <div
-        className="sticker-grid"
-        style={{
-          display: 'grid',
-          gridTemplateColumns: 'repeat(4, minmax(0, 1fr))',
-          gap: '8px',
-          marginTop: '12px',
-          marginBottom: '12px',
-        }}
-      >
+      <div className="sticker-grid">
         {filteredStickers.map((sticker) => (
           <button
             key={sticker.id}
@@ -288,21 +278,6 @@ export default function StickerTool({
             aria-label={sticker.name}
             aria-pressed={selectedSticker?.id === sticker.id}
             onClick={() => setSelectedSticker(sticker)}
-            style={{
-              fontSize: '28px',
-              padding: '8px 4px',
-              minHeight: '52px',
-              background:
-  selectedSticker?.id === sticker.id
-    ? '#eee9ff'
-    : '#ffffff',
-border:
-  selectedSticker?.id === sticker.id
-    ? '2px solid #7654d5'
-    : '1px solid #ddd7e9',
-              borderRadius: '8px',
-              cursor: canDrag ? 'grab' : 'pointer',
-            }}
           >
             {sticker.emoji}
           </button>
@@ -310,7 +285,7 @@ border:
       </div>
 
       {filteredStickers.length === 0 && (
-        <p>Không tìm thấy sticker phù hợp.</p>
+        <p className="v8-search-empty" role="status">Không tìm thấy sticker phù hợp.</p>
       )}
 
       {selectedSticker && (

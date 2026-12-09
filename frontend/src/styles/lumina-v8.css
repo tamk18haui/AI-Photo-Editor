@@ -1,0 +1,44 @@
+:root {
+    --lumina-ink: #202834;
+    --lumina-muted: #526172;
+    --lumina-line: #dce2e9;
+    --lumina-paper: #fff;
+    --lumina-panel: #f5f7fa;
+    --lumina-desk: #dce2e9;
+    --lumina-rail: #1d2734;
+    --lumina-brand: #6844b7;
+    --lumina-brand-hover: #563298;
+    --lumina-blue: #235ba1;
+    --lumina-teal: #136e61;
+    --lumina-rose: #a43c62;
+    --lumina-clay: #93583c;
+    --lumina-coral: #a24a40;
+    --lumina-green: #236749;
+    --lumina-amber: #855a16;
+    --lumina-radius: 8px;
+    --lumina-fast: 150ms;
+    --lumina-ease: cubic-bezier(.23, 1, .32, 1);
+}
+
+/* Keep the pre-V8 page styles. These rules address keyboard and narrow-screen behavior. */
+:where(.lumina-library-v6, .ad-app, .lum-auth-shell, .lum-reset-page, .lum-rp-page)
+    :is(a, button, select, [tabindex='0']):focus-visible {
+    outline: 2px solid #7156d9;
+    outline-offset: 3px;
+}
+
+.lumina-route-loading { display: grid; min-height: 55vh; place-items: center; color: var(--lumina-muted); font-size: 14px; }
+
+@media (max-width: 720px) {
+    .ad-app .v8-user-table .ad-table tr > :last-child {
+        position: sticky;
+        right: 0;
+        background: #fff;
+        border-left: 1px solid var(--ad-border);
+        white-space: nowrap;
+    }
+
+    .ad-app .v8-user-table .ad-table thead tr > :last-child { background: #f7f4fb; }
+    .ad-app .ad-sidebar-bottom { display: flex; gap: 6px; padding-top: 6px; }
+    .ad-app .ad-sidebar-bottom .ad-nav { width: auto; padding: 7px; font-size: 12px; }
+}

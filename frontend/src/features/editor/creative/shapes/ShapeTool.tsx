@@ -1,6 +1,8 @@
+/* LUMINA_V71_VISUAL_POLISH */
 /* LUMINA_UI_V6 */
 
 import { useState } from 'react';
+import { beginCreativeDrag } from '../../../../layouts/creative-drop';
 import { shapePath } from '../../../../layouts/shape-path-v6';
 
 export type ShapeType =
@@ -28,6 +30,7 @@ interface ShapeOption {
 
 interface ShapeToolProps {
   onAddShape?: (shape: ShapeType) => void;
+  disabled?: boolean;
 }
 
 const shapeOptions: ShapeOption[] = [
@@ -49,22 +52,10 @@ const shapeOptions: ShapeOption[] = [
   { value: 'speech-bubble', label: 'Bong bóng thoại' },
 ];
 
-export default function ShapeTool({ onAddShape }: ShapeToolProps) {
-  const [selectedShape, setSelectedShape] =
-    useState<ShapeType>('rectangle');
-
-  const handleAddShape = () => {
-    onAddShape?.(selectedShape);
-  };
-
-  return (
-    <div className="shape-tool">
-      <div className="v6-shape-gallery" role="group" aria-label="Chọn hình khối">
-        {shapeOptions.map(shape=><button type="button" key={shape.value} title={shape.label} aria-label={shape.label} aria-pressed={selectedShape===shape.value} onClick={()=>setSelectedShape(shape.value)}><svg viewBox="0 0 100 100" aria-hidden="true"><path d={shapePath(shape.value)} fill="none" stroke="currentColor" strokeWidth="5" strokeLinejoin="round" strokeLinecap="round"/></svg><small>{shape.label}</small></button>)}
-      </div>
-      <button type="button" onClick={handleAddShape}>
-        Thêm hình
-      </button>
-    </div>
-  );
+const shapeGroups=[{name:'Hình cơ bản',ids:['rectangle','rounded-rectangle','square','circle','ellipse','triangle','right-triangle','diamond','pentagon','hexagon']},{name:'Đường nét',ids:['arrow','line']},{name:'Trang trí',ids:['star','heart','cross','speech-bubble']}];
+export default function ShapeTool({onAddShape,disabled=false}:ShapeToolProps){
+ const [query,setQuery]=useState('');const filtered=shapeOptions.filter(x=>x.label.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase()));
+ return <div className="shape-tool v7-shape-tool"><input className="v7-search" value={query} onChange={e=>setQuery(e.target.value)} placeholder="Tìm hình khối…" aria-label="Tìm hình khối"/>
+ {shapeGroups.map(group=>{const items=filtered.filter(x=>group.ids.includes(x.value));return items.length>0&&<section key={group.name}><h4>{group.name}</h4><div className="v7-shape-gallery">{items.map(shape=><button type="button" key={shape.value} data-shape-group={group.name} disabled={disabled} title={shape.label} aria-label={'Thêm '+shape.label} draggable={!disabled} onDragStart={e=>beginCreativeDrag(e,{kind:'shape',value:shape.value})} onClick={()=>onAddShape?.(shape.value)}><svg viewBox="0 0 100 100" aria-hidden="true"><path d={shapePath(shape.value)} fill="none" stroke="currentColor" strokeWidth="5" strokeLinejoin="round" strokeLinecap="round"/></svg></button>)}</div></section>})}
+ {!filtered.length&&<p>Không tìm thấy hình phù hợp.</p>}<small>Nhấp để thêm hình hoặc kéo thả vào ảnh.</small></div>;
 }

@@ -12,6 +12,8 @@ type Props = {
     sourceUrl: string;
     disabled: boolean;
     onPreview: (preview: Preview | null) => void;
+    compare: boolean;
+    onCompareChange: (value: boolean) => void;
     onApply: (asset: AssetResponse, sourceId: number) => void;
 };
 type Detection = { image: HTMLImageElement; faces: FaceData[] };
@@ -90,13 +92,13 @@ export default function FaceReshape(props: Props) {
     return <FaceReshapePanel key={JSON.stringify([props.projectId, props.assetId, props.sourceUrl])} {...props} />;
 }
 
-function FaceReshapePanel({ projectId, assetId, sourceUrl, disabled, onPreview, onApply }: Props) {
+function FaceReshapePanel({ projectId, assetId, sourceUrl, disabled, onPreview, onApply, compare, onCompareChange: setCompare }: Props) {
     const [detection, setDetection] = useState<Detection | null>(null);
     const [detecting, setDetecting] = useState(false);
     const [revision, setRevision] = useState(0);
     const [idx, setIdx] = useState(0);
     const [strength, setStrength] = useState(0);
-    const [compare, setCompare] = useState(false);
+
     const [preview, setPreview] = useState<PreviewResult | null>(null);
     const [rendering, setRendering] = useState(false);
     const [previewRevision, setPreviewRevision] = useState(0);
@@ -172,9 +174,9 @@ function FaceReshapePanel({ projectId, assetId, sourceUrl, disabled, onPreview, 
     }, [detection, face, strength, previewKey]);
 
     useEffect(() => {
-        onPreview(!disabled && !compare && previewReady && preview ? { assetId, url: preview.url } : null);
+        onPreview(!disabled && previewReady && preview ? { assetId, url: preview.url } : null);
         return () => onPreview(null);
-    }, [disabled, compare, previewReady, preview, assetId, onPreview]);
+    }, [disabled, previewReady, preview, assetId, onPreview]);
 
     const blocked = disabled || busy || detecting || !face;
 
@@ -255,8 +257,8 @@ function FaceReshapePanel({ projectId, assetId, sourceUrl, disabled, onPreview, 
                         }} />
                     </label>
                     <div className="n5-choice">
-                        <button type="button" disabled={blocked || !previewReady} aria-pressed={compare} onClick={() => setCompare(value => !value)}>
-                            {compare ? 'Xem kết quả' : 'Xem ảnh gốc'}
+                        <button type="button" disabled={blocked || !previewReady} aria-pressed={compare} onClick={() => setCompare(!compare)}>
+                            {compare ? 'Đóng so sánh' : 'So sánh trước / sau'}
                         </button>
                         <button type="button" disabled={blocked || !strength} onClick={reset}>Đặt lại</button>
                     </div>

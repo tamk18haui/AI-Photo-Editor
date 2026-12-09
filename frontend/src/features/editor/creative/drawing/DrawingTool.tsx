@@ -61,11 +61,7 @@ export default function DrawingTool({
     minWidth: 0
   }}
 >
-      <h3>Công cụ vẽ</h3>
-
-      <label>Loại công cụ</label>
-
-      <div className="n2-drawing-tools">
+      <div className="n2-drawing-tools" role="group" aria-label="Loại bút">
         {tools.map(({ id, name, icon: Icon }) => (
           <button
             key={id}

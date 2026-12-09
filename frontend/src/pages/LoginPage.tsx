@@ -1,7 +1,7 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import type { FormEvent } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import axios from 'axios';
 
 import { authApi } from '../services/authApi';
@@ -9,7 +9,7 @@ import PasswordStrengthHint from '../components/PasswordStrengthHint';
 import { isStrongPassword } from '../utils/passwordPolicy';
 import { authSession } from '../services/authSession';
 import { adminLanding } from '../services/adminApi'; // N3_ADMIN_V1
-import GoogleAuthButton from '../components/GoogleAuthButton';
+import GoogleAuthButton, { isGoogleAuthConfigured } from '../components/GoogleAuthButton';
 
 import {
   ArrowRight,
@@ -29,6 +29,7 @@ import '../styles/auth-modern.css';
 
 type Mode = 'login' | 'register';
 type NoticeType = 'error' | 'info';
+const workspaceDestination = /^\/(?:projects(?:\?create=1)?|editor\/\d+|account|admin)$/;
 
 const slides = [
   '/lumina-auth-slide-1.png',
@@ -38,6 +39,8 @@ const slides = [
 
 export default function LoginPage() {
   const navigate = useNavigate();
+  const location = useLocation();
+  const requestedPage: unknown = location.state?.returnTo;
 
   const [mode, setMode] = useState<Mode>('login');
   const [showPassword, setShowPassword] = useState(false);
@@ -49,14 +52,18 @@ export default function LoginPage() {
   const [confirm, setConfirm] = useState('');
   const [agree, setAgree] = useState(false);
 
-  const [notice, setNotice] = useState('');
+  const [notice, setNotice] = useState(location.state?.passwordChanged === true ? 'Đã đổi mật khẩu. Đăng nhập lại để tiếp tục.' : '');
   const [noticeType, setNoticeType] = useState<NoticeType>('info');
   const [loading, setLoading] = useState(false);
   const [activeSlide, setActiveSlide] = useState(0);
 
-  const onGoogleDone = useCallback(() => {
+  const redirectAfterLogin = useCallback(() => {
+    if (typeof requestedPage === 'string' && workspaceDestination.test(requestedPage)) {
+      navigate(requestedPage, { replace: true });
+      return;
+    }
     void adminLanding(navigate);
-  }, [navigate]);
+  }, [navigate, requestedPage]);
   const onGoogleError = useCallback((message: string) => {
     setNotice(message);
     setNoticeType('error');
@@ -67,7 +74,9 @@ export default function LoginPage() {
   // Tự động chuyển ảnh bên trái
   useEffect(() => {
     const timer = window.setInterval(() => {
-      setActiveSlide((prev) => (prev + 1) % slides.length);
+      if (!matchMedia('(prefers-reduced-motion: reduce)').matches && !document.hidden) {
+        setActiveSlide((prev) => (prev + 1) % slides.length);
+      }
     }, 3200);
 
     return () => window.clearInterval(timer);
@@ -206,7 +215,7 @@ export default function LoginPage() {
       setConfirm('');
 
       // Chuyển sang danh sách dự án
-      void adminLanding(navigate);
+      redirectAfterLogin();
     } catch (error) {
       handleApiError(error);
     } finally {
@@ -367,11 +376,11 @@ export default function LoginPage() {
               </p>
 
               {/* GOOGLE */}
-              <GoogleAuthButton onDone={onGoogleDone} onError={onGoogleError} />
+              <GoogleAuthButton onDone={redirectAfterLogin} onError={onGoogleError} />
 
-              <div className="lum-auth-separator">
+              {isGoogleAuthConfigured && <div className="lum-auth-separator">
                 <span>hoặc</span>
-              </div>
+              </div>}
 
               {/* FORM */}
               <form onSubmit={submit} className="lum-auth-form">
