@@ -24,6 +24,7 @@ type Props = {
 };
 
 const CLIENT_ID = (import.meta.env.VITE_GOOGLE_CLIENT_ID as string | undefined)?.trim();
+export const isGoogleAuthConfigured = Boolean(CLIENT_ID);
 
 export default function GoogleAuthButton({ onDone, onError, mode = 'login' }: Props) {
   const mountRef = useRef<HTMLDivElement>(null);

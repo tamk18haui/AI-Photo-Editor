@@ -1,5 +1,5 @@
 /* LUMINA_UI_V6 */
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import axios from 'axios';
 import { useNavigate, useSearchParams } from 'react-router-dom';
@@ -11,7 +11,6 @@ import { projectApi } from '../services/projectApi';
 import { assetApi } from '../services/assetApi';
 import { editorStateApi } from '../services/editorStateApi';
 import type { Project, ProjectSort } from '../services/projectApi';
-import '../styles/projects-n1.css';
 
 type Dialog = 'create' | 'rename' | 'delete' | null;
 const PAGE_SIZE = 12;
@@ -49,6 +48,8 @@ export default function ProjectsPage() {
   const [height, setHeight] = useState(1080);
   const [revision, setRevision] = useState(0);
   const [starterFile,setStarterFile] = useState<File|null>(null);
+  const [readingImage, setReadingImage] = useState(false);
+  const imageRequest = useRef(0);
 
   useEffect(() => {
     if (!authSession.isLoggedIn()) { navigate('/login', {replace:true}); return; }
@@ -90,21 +91,27 @@ export default function ProjectsPage() {
     const next = new URLSearchParams(searchParams);next.delete('create');setSearchParams(next,{replace:true});
   }, [searchParams,setSearchParams]);
   const selectStarterFile = async (file:File|null) => {
-    if(!file){setStarterFile(null);return;}
+    const request = ++imageRequest.current;
+    setReadingImage(false);
+    setStarterFile(null);
+    setError('');
+    if(!file)return;
     if(!['image/png','image/jpeg','image/webp'].includes(file.type)||file.size>20*1024*1024){setError('Chọn ảnh JPG/PNG/WebP tối đa 20 MB.');return;}
+    setReadingImage(true);
     const url=URL.createObjectURL(file);
     try {
       const size=await new Promise<{w:number;h:number}>((resolve,reject)=>{
         const img=new Image();img.onload=()=>resolve({w:img.naturalWidth,h:img.naturalHeight});img.onerror=()=>reject(new Error('Không đọc được ảnh'));img.src=url;
       });
+      if (request !== imageRequest.current) return;
       if(size.w<1||size.h<1||size.w>12000||size.h>12000){setError('Ảnh phải có kích thước từ 1 đến 12.000 px mỗi chiều.');return;}
       setStarterFile(file);setWidth(size.w);setHeight(size.h);setError('');
-    } catch {setError('Không đọc được kích thước ảnh. Hãy chọn file khác.');}
-    finally {URL.revokeObjectURL(url);}
+    } catch {if (request === imageRequest.current) setError('Không đọc được kích thước ảnh. Hãy chọn file khác.');}
+    finally {URL.revokeObjectURL(url); if (request === imageRequest.current) setReadingImage(false);}
   };
   const openRename = (p: Project) => {setSelected(p);setName(p.name);setError('');setDialog('rename');};
   const openDelete = (p: Project) => {setSelected(p);setError('');setDialog('delete');};
-  const close = () => {if (!busy) {setDialog(null);setSelected(null);}};
+  const close = () => {if (!busy) {imageRequest.current++;setReadingImage(false);setDialog(null);setSelected(null);setError('');}};
   useDialogKeyboard(dialog !== null, '.lum-project-modal', close);
   const save = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -161,7 +168,7 @@ export default function ProjectsPage() {
     <div className="stat-row v6-library-stats">
       <div className="stat-card"><FolderOpen size={20}/><div><b>{total}</b><small>Dự án</small></div></div>
       <div className="stat-card"><Layers3 size={20}/><div><b>{items.length}</b><small>Đang hiển thị</small></div></div>
-      <div className="stat-card"><Clock3 size={20}/><div><b>Gần đây</b><small>Thứ tự hiển thị</small></div></div>
+      <div className="stat-card"><Clock3 size={20}/><div><b>{({UPDATED_DESC:'Gần đây',UPDATED_ASC:'Cũ nhất',NAME_ASC:'A–Z',NAME_DESC:'Z–A'})[sort]}</b><small>Thứ tự hiển thị</small></div></div>
     </div>
     <section className="library-section">
       <div className="section-top"><div><span className="section-kicker">THƯ VIỆN</span><h2>Tất cả dự án <span className="v6-count">{total}</span></h2></div>
@@ -174,13 +181,13 @@ export default function ProjectsPage() {
           <button className="lum-project-iconbutton" onClick={refresh} title="Tải lại" disabled={loading}><RefreshCw size={18}/></button>
         </div>
       </div>
-      {error && <p className="lum-project-alert" role="alert">{error}</p>}
+      {error && !dialog && <p className="lum-project-alert" role="alert">{error} <button type="button" onClick={refresh}>Tải lại</button></p>}
       {notice && <p className="lum-project-ok" role="status">{notice}</p>}
-      {loading ? <div className="lum-project-loading"><LoaderCircle className="lum-project-spin" size={22}/> Đang tải dự án...</div>
-       : items.length === 0 ? <div className="empty-project"><div className="empty-icon"><ImagePlus size={30}/></div><h3>{search?'Không tìm thấy dự án':'Chưa có dự án nào'}</h3><p>{search?'Thử từ khóa khác hoặc xóa bộ lọc.':'Tạo dự án đầu tiên để bắt đầu sáng tạo.'}</p><button type="button" className="button primary" onClick={openCreate}><Sparkles size={17}/> Tạo dự án <ArrowRight size={16}/></button></div>
+      {loading ? <div className="lum-project-loading" role="status"><LoaderCircle className="lum-project-spin" size={22}/> Đang tải dự án...</div>
+       : items.length === 0 ? !error && <div className="empty-project"><div className="empty-icon"><ImagePlus size={30}/></div><h3>{search?'Không tìm thấy dự án':'Chưa có dự án nào'}</h3><p>{search?'Thử từ khóa khác hoặc xóa bộ lọc.':'Tạo dự án đầu tiên để bắt đầu sáng tạo.'}</p><button type="button" className="button primary" onClick={search ? () => setSearchInput('') : openCreate}><Sparkles size={17}/> {search ? 'Xóa tìm kiếm' : 'Tạo dự án'} <ArrowRight size={16}/></button></div>
        : <div className="lum-project-grid">{items.map(p=><article className="lum-project-card" key={p.id}>
-          <div className="lum-project-thumb" onClick={()=>navigate(`/editor/${p.id}`)} role="button" tabIndex={0} onKeyDown={e=>{if(e.key==='Enter')navigate(`/editor/${p.id}`)}}>
-            {p.thumbnailUrl?<img src={p.thumbnailUrl} alt={`Ảnh đại diện ${p.name}`}/>:<ImagePlus size={42}/>}
+          <div className="lum-project-thumb" onClick={()=>navigate(`/editor/${p.id}`)} role="button" tabIndex={0} onKeyDown={e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();navigate(`/editor/${p.id}`);}}}>
+            {p.thumbnailUrl?<img src={p.thumbnailUrl} alt={`Ảnh đại diện ${p.name}`} loading="lazy"/>:<ImagePlus size={42}/>}
           </div>
           <div className="lum-project-details"><h3 title={p.name}>{p.name}</h3><p>{p.canvasWidth} × {p.canvasHeight} px</p><small>Cập nhật {dateTime(p.updatedAt)}</small>
           <div className="lum-project-actions">
@@ -199,7 +206,7 @@ export default function ProjectsPage() {
   </main>
   {dialog && <div className="lum-project-modal-backdrop" onMouseDown={e=>{if(e.target===e.currentTarget)close();}}>
     <div className="lum-project-modal" role="dialog" aria-modal="true" aria-label={dialog==='create'?'Tạo dự án':dialog==='rename'?'Đổi tên dự án':'Xóa dự án'}>
-      <div className="lum-project-modal-head"><h2>{dialog==='create'?'Tạo dự án mới':dialog==='rename'?'Đổi tên dự án':'Xóa dự án?'}</h2><button onClick={close} disabled={busy}><X size={19}/></button></div>
+      <div className="lum-project-modal-head"><h2>{dialog==='create'?'Tạo dự án mới':dialog==='rename'?'Đổi tên dự án':'Xóa dự án?'}</h2><button onClick={close} disabled={busy} aria-label="Đóng"><X size={19}/></button></div>
       {dialog==='delete'?<><p>Bạn có chắc muốn xóa <strong>{selected?.name}</strong>? Thao tác có thể xóa dữ liệu liên quan và không thể hoàn tác.</p>{error&&<p className="lum-project-alert">{error}</p>}
         <div className="lum-project-modal-buttons"><button onClick={close} disabled={busy}>Hủy</button><button className="destructive" onClick={()=>void remove()} disabled={busy}>{busy?'Đang xóa...':'Xóa vĩnh viễn'}</button></div></>
       : <form onSubmit={e=>void save(e)} className="lum-project-modal-form">
@@ -207,7 +214,7 @@ export default function ProjectsPage() {
           {dialog==='create'&&<>
             <label className="v43-starter-file">Chọn ảnh gốc trước khi tạo Project
               <input type="file" accept="image/png,image/jpeg,image/webp" required onChange={e=>void selectStarterFile(e.target.files?.[0]||null)}/>
-              <small>{starterFile?`Đã chọn: ${starterFile.name} · ${width}×${height}px`:'Ảnh sẽ quyết định kích thước làm việc, không tạo nền trống trước.'}</small>
+              <small>{readingImage ? 'Đang đọc kích thước…' : starterFile?`Đã chọn: ${starterFile.name} · ${width}×${height}px`:'Ảnh sẽ quyết định kích thước làm việc, không tạo nền trống trước.'}</small>
             </label>
             <div className="lum-project-size">
               <label>Chiều rộng ảnh (px)<input type="number" readOnly value={width}/></label>
@@ -215,7 +222,7 @@ export default function ProjectsPage() {
             </div>
           </>}
           {error&&<p className="lum-project-alert">{error}</p>}
-          <div className="lum-project-modal-buttons"><button type="button" onClick={close} disabled={busy}>Hủy</button><button className="save" type="submit" disabled={busy}>{busy?'Đang lưu...':dialog==='create'?'Tạo dự án với ảnh gốc':'Lưu tên'}</button></div>
+          <div className="lum-project-modal-buttons"><button type="button" onClick={close} disabled={busy}>Hủy</button><button className="save" type="submit" disabled={busy || (dialog === 'create' && (!starterFile || readingImage))}>{busy?'Đang lưu...':dialog==='create'?'Tạo dự án với ảnh gốc':'Lưu tên'}</button></div>
         </form>}
     </div></div>}
   </div>;

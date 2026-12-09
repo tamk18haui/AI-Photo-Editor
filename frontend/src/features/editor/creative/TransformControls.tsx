@@ -1,10 +1,10 @@
 import {
   useEffect,
   useState,
-  type CSSProperties,
   type PointerEvent,
   type RefObject
 } from 'react';
+import { RotateCw } from 'lucide-react';
 
 import type { ResizeCorner } from './transform-geometry';
 
@@ -27,21 +27,7 @@ type Props = {
 
 const corners: ResizeCorner[] = ['nw', 'ne', 'sw', 'se'];
 
-const handleStyle: CSSProperties = {
-  position: 'absolute',
-  width: 12,
-  height: 12,
-  padding: 0,
-  minWidth: 0,
-  minHeight: 0,
-  border: '2px solid #7654d5',
-  borderRadius: 2,
-  background: '#ffffff',
-  transform: 'translate(-50%, -50%)',
-  pointerEvents: 'auto',
-  touchAction: 'none',
-  boxSizing: 'border-box'
-};
+const cornerLabels: Record<ResizeCorner, string> = { nw: 'trên trái', ne: 'trên phải', sw: 'dưới trái', se: 'dưới phải' };
 
 export default function TransformControls({
   stageRef,
@@ -73,10 +59,9 @@ export default function TransformControls({
     if (!element) return;
 
     const measure = () => {
-      setSize({
-        width: element.offsetWidth,
-        height: element.offsetHeight
-      });
+      const width = element.offsetWidth;
+      const height = element.offsetHeight;
+      setSize(previous => previous.width === width && previous.height === height ? previous : { width, height });
     };
 
     measure();
@@ -102,7 +87,6 @@ export default function TransformControls({
         height: size.height,
         transform: `rotate(${rotation}deg)`,
         transformOrigin: kind === 'image' ? 'center' : '0 0',
-        outline: '1.5px solid #7654d5',
         pointerEvents: 'none',
         zIndex: 100001
       }}
@@ -111,10 +95,10 @@ export default function TransformControls({
         <button
           key={corner}
           type="button"
+          className="v9-transform-point"
           title="Kéo để thay đổi kích thước"
-          aria-label={`Thay đổi kích thước ${corner}`}
+          aria-label={`Thay đổi kích thước từ góc ${cornerLabels[corner]}`}
           style={{
-            ...handleStyle,
             left: corner.endsWith('e') ? '100%' : '0%',
             top: corner.startsWith('s') ? '100%' : '0%',
             cursor: `${corner}-resize`
@@ -128,34 +112,13 @@ export default function TransformControls({
         />
       ))}
 
-      <div
-        style={{
-          position: 'absolute',
-          left: '50%',
-          top: -28,
-          width: 1.5,
-          height: 28,
-          background: '#7654d5'
-        }}
-      />
+      <div className="v9-rotation-stem" aria-hidden="true" />
 
       <button
         type="button"
+        className="v9-transform-point v9-transform-rotate"
         title="Kéo để xoay đối tượng"
         aria-label="Xoay đối tượng"
-        style={{
-          ...handleStyle,
-          left: '50%',
-          top: -28,
-          width: 24,
-          height: 24,
-          borderRadius: '50%',
-          background: '#7654d5',
-          color: '#ffffff',
-          fontSize: 18,
-          lineHeight: '20px',
-          cursor: 'grab'
-        }}
         onPointerDown={onRotateStart}
         onPointerMove={onRotateMove}
         onPointerUp={onEnd}
@@ -163,7 +126,7 @@ export default function TransformControls({
         onLostPointerCapture={onEnd}
         onClick={e => e.stopPropagation()}
       >
-        ↻
+        <RotateCw size={13} aria-hidden="true" />
       </button>
     </div>
   );

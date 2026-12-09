@@ -1,4 +1,6 @@
-import { FaceFeatureIcon } from '../../components/FaceFeatureIcon';
+/* LUMINA_V71_VISUAL_POLISH */
+import { MakeupEffectIcon } from '../../components/VisualToolIcon';
+import { Columns2, RotateCcw } from 'lucide-react';
 /* LUMINA_UI_V6 */
 import { useEffect, useRef, useState } from 'react';
 import { n4LocalAiApi } from '../../services/n4LocalAiApi';
@@ -9,11 +11,14 @@ import './makeup-live.css';
 
 type Preview = { assetId: number; url: string };
 type Props = {
+    group?: string;
     projectId: number;
     assetId: number;
     sourceUrl: string;
     disabled: boolean;
     onPreview: (p: Preview | null) => void;
+    compare: boolean;
+    onCompareChange: (open: boolean) => void;
     onApply: (j: LocalAiJob) => Promise<void>;
     onFacesDetected?: (faces: FaceData[]) => void;
     onFaceSelected?: (faceIndex: number | null) => void;
@@ -36,9 +41,6 @@ const defs: Def[] = [
 ];
 
 const MAX_FACES = 5;
-const groups = ['Phong cách', 'Môi', 'Da', 'Tạo khối', 'Mắt', 'Tóc', 'Răng'];
-const groupIcons: Record<string,string> = {'Phong cách':'makeup','Môi':'lips','Da':'skin','Tạo khối':'nose','Mắt':'eye','Tóc':'hair','Răng':'teeth'};
-const effectIcons: Record<string,string> = {LIPSTICK:'lips',LIP_GLOSS:'lips',LIP_MATTE:'lips',FOUNDATION:'skin',SKIN_SMOOTH:'skin',FACE_RELIGHT:'makeup',UNDER_EYE_BRIGHTEN:'eye',BLUSH:'cheek',CONTOUR:'nose',HIGHLIGHT:'makeup',EYESHADOW:'eye',EYELINER:'eye',EYEBROW_COLOR:'brow',EYE_COLOR:'eye',HAIR_COLOR:'hair',TEETH_WHITEN:'teeth'};
 type Recipe = { name: string; effects: [MakeupEffect, number, string?][] };
 const recipes: Recipe[] = [
   { name: 'Tự nhiên', effects: [['LIPSTICK', .32, '#b67a78'], ['BLUSH', .2, '#d69a91'], ['SKIN_SMOOTH', .25], ['FACE_RELIGHT', .15]] },
@@ -58,11 +60,16 @@ const msg = (e: unknown) => { const r = (e as { response?: { status?: number; da
 const setting = (id: MakeupEffect, patch: Partial<MakeupSetting>): MakeupSetting => { const d = defs.find(x => x.id === id)!; return { effect: id, intensity: 0, feather: .25, ...(d.color ? { color: d.color } : {}), ...patch }; };
 
 // No dialog, no persisted preview job. Single-flight, latest-request-wins.
-export default function MakeupLivePanel({ projectId, assetId, sourceUrl, disabled, onPreview, onApply, onFacesDetected, onFaceSelected, faceSelectionRequest, onFaceSelectionBlocked }: Props) {
+export default function MakeupLivePanel({ group="Phong cách", projectId, assetId, sourceUrl, disabled, onPreview, compare, onCompareChange, onApply, onFacesDetected, onFaceSelected, faceSelectionRequest, onFaceSelectionBlocked }: Props) {
   const [faces, setFaces] = useState<FaceData[]>([]), [face, setFace] = useState<number | null>(null), [detecting, setDetecting] = useState(true), [detectRetry, setDetectRetry] = useState(0);
-  const [settings, setSettings] = useState<Partial<Record<MakeupEffect, MakeupSetting>>>({}), [group, setGroup] = useState('Phong cách'), [preset, setPreset] = useState(''), [compare, setCompare] = useState(false);
+  const [settings, setSettings] = useState<Partial<Record<MakeupEffect, MakeupSetting>>>({}), [preset, setPreset] = useState('');
   const [running, setRunning] = useState(false), [applying, setApplying] = useState(false), [error, setError] = useState(''), [rendered, setRendered] = useState(''), [previewUrl, setPreviewUrl] = useState<string | null>(null), [retry, setRetry] = useState(0);
   const mounted = useRef(false), flight = useRef(false), latest = useRef(''), attempt = useRef(''), url = useRef<string | null>(null), finalAbort = useRef<AbortController | null>(null);
+  const [activeEffects, setActiveEffects] = useState<Partial<Record<string, MakeupEffect>>>({});
+  const [renderedFace, setRenderedFace] = useState<number | null>(null);
+  const activeEffect = activeEffects[group];
+  const groupDefs=defs.filter(d=>d.group===group);
+  const currentDef=groupDefs.find(d=>d.id===activeEffect)??groupDefs[0];
   const effects = defs.flatMap(d => { const v = settings[d.id]; return v && v.intensity > 0 ? [v] : []; });
   const requestKey = face !== null && effects.length ? JSON.stringify({ projectId, assetId, faceIndex: face, effects, outputMode: 'PREVIEW' }) : '';
   const requestId = requestKey ? `${retry}:${requestKey}` : '';
@@ -123,16 +130,50 @@ export default function MakeupLivePanel({ projectId, assetId, sourceUrl, disable
     if (!requestId) { setRendered(''); setPreviewUrl(null); if (url.current) URL.revokeObjectURL(url.current); url.current = null; attempt.current = ''; return; } if (disabled || detecting || applying || flight.current || attempt.current === requestId) return;
     const t = window.setTimeout(() => {
       if (!mounted.current || flight.current || latest.current !== requestId) return; flight.current = true; attempt.current = requestId; setRunning(true); setError('');
-      void apiClient.post<Blob>('/ai/local/makeup-live-preview', JSON.parse(requestKey), { responseType: 'blob', timeout: 120_000 }).then(r => { if (!mounted.current || latest.current !== requestId) return; if (!(r.data instanceof Blob) || r.data.type !== 'image/png') throw Error('Preview không phải ảnh PNG'); const next = URL.createObjectURL(r.data); const prev = url.current; url.current = next; setPreviewUrl(next); setRendered(requestId); if (prev) URL.revokeObjectURL(prev); }).catch(e => { if (mounted.current && latest.current === requestId) setError(msg(e)); }).finally(() => { flight.current = false; if (mounted.current) setRunning(false); });
+      void apiClient.post<Blob>('/ai/local/makeup-live-preview', JSON.parse(requestKey), { responseType: 'blob', timeout: 120_000 })
+        .then(async response => {
+          if (!mounted.current || latest.current !== requestId) return;
+          if (!(response.data instanceof Blob) || response.data.type !== 'image/png') throw Error('Preview không phải ảnh PNG');
+          const next = URL.createObjectURL(response.data);
+          const image = new Image();
+          image.src = next;
+          try {
+            await image.decode();
+            if (!mounted.current || latest.current !== requestId) return;
+            url.current = next;
+            setPreviewUrl(next);
+            setRendered(requestId);
+            setRenderedFace(face);
+          } finally {
+            if (url.current !== next) URL.revokeObjectURL(next);
+          }
+        }).catch(e => {
+          if (mounted.current && latest.current === requestId) setError(msg(e));
+        }).finally(() => {
+          flight.current = false;
+          if (mounted.current) setRunning(false);
+        });
     }, 280); return () => window.clearTimeout(t);
-  }, [requestId, requestKey, disabled, detecting, applying, running]);
+  }, [requestId, requestKey, disabled, detecting, applying, running, face]);
+  useEffect(() => {
+    if (!previewUrl) return;
+    return () => URL.revokeObjectURL(previewUrl);
+  }, [previewUrl]);
   const previewReady = !detecting && !!requestId && rendered === requestId && !!previewUrl;
 
   useEffect(() => {
-    onPreview(!compare && previewReady && previewUrl ? { assetId, url: previewUrl } : null);
-  }, [assetId, compare, previewReady, previewUrl, onPreview]);
-  const update = (id: MakeupEffect, patch: Partial<MakeupSetting>) => { setPreset(''); setSettings(old => ({ ...old, [id]: setting(id, { ...old[id], ...patch }) })); setCompare(false); };
-  const choose = (p: Recipe) => { const next: Partial<Record<MakeupEffect, MakeupSetting>> = {}; for (const [id, intensity, color] of p.effects) next[id] = setting(id, { intensity, ...(color ? { color } : {}) }); setSettings(next); setPreset(p.name); setCompare(false); };
+    onPreview(!detecting && requestId && previewUrl && renderedFace === face ? { assetId, url: previewUrl } : null);
+  }, [assetId, detecting, requestId, previewUrl, renderedFace, face, onPreview]);
+  const update = (id: MakeupEffect, patch: Partial<MakeupSetting>) => { setPreset(''); setSettings(old => ({ ...old, [id]: setting(id, { ...old[id], ...patch }) })); };
+  const resetEffect = (id: MakeupEffect) => {
+    setPreset('');
+    setSettings(old => {
+      const next = { ...old };
+      delete next[id];
+      return next;
+    });
+  };
+  const choose = (p: Recipe) => { const next: Partial<Record<MakeupEffect, MakeupSetting>> = {}; for (const [id, intensity, color] of p.effects) next[id] = setting(id, { intensity, ...(color ? { color } : {}) }); setSettings(next); setPreset(p.name); };
   const blocked = disabled || detecting || applying || face === null;
   const lastFaceRequest = useRef(faceSelectionRequest?.seq);
 
@@ -149,20 +190,42 @@ export default function MakeupLivePanel({ projectId, assetId, sourceUrl, disable
     if (blocked || !faces.some(f => f.faceIndex === faceSelectionRequest.faceIndex)) return;
 
     setFace(faceSelectionRequest.faceIndex);
-    setCompare(false);
-  }, [faceSelectionRequest, faces, blocked]);
+    onCompareChange(false);
+  }, [faceSelectionRequest, faces, blocked, onCompareChange]);
 
   async function apply() { if (blocked || running || !requestId || rendered !== requestId || face === null || finalAbort.current) return; const c = new AbortController(); finalAbort.current = c; setApplying(true); setError(''); try { const receipt = await n4LocalAiApi.renderMakeup({ projectId, assetId, faceIndex: face, effects, outputMode: 'FINAL' }); const job = await n4LocalAiApi.waitForJob(receipt.jobId, { signal: c.signal, timeoutMs: 900_000 }); if (!mounted.current || c.signal.aborted) return; if (job.projectId !== projectId || (job.inputAssetId != null && job.inputAssetId !== assetId)) throw Error('Sai ảnh kết quả'); await onApply(job); } catch (e) { if (mounted.current && !c.signal.aborted) setError(msg(e)); } finally { finalAbort.current = null; if (mounted.current) setApplying(false); } }
-  return <section className="ml-panel" aria-label="Makeup trực tiếp"><div className="ml-header"><strong>Trang điểm trực tiếp</strong><small>16 hiệu ứng · xem trước trên ảnh</small></div>
-    <div className="ml-status" role="status">{detecting ? 'Đang nhận diện khuôn mặt…' : applying ? 'Đang áp dụng kết quả…' : running ? 'Đang cập nhật ảnh…' : face === null ? 'Chưa nhận diện được mặt' : requestId && rendered !== requestId ? 'Đang chuẩn bị xem trước…' : `Đã nhận diện ${faces.length} khuôn mặt`}</div>
+  return <section className="ml-panel v7-makeup" data-group={group} aria-label="Makeup trực tiếp">
+    <div className="ml-status" data-state={detecting||running||applying?'busy':face===null||error?'missing':'ready'} role="status">{detecting ? 'Đang nhận diện khuôn mặt…' : applying ? 'Đang áp dụng kết quả…' : running ? 'Đang cập nhật ảnh…' : face === null ? 'Chưa nhận diện được mặt' : error ? 'Kiểm tra thông báo bên dưới' : requestId && rendered !== requestId ? 'Đang chuẩn bị xem trước…' : `${faces.length} khuôn mặt · ${effects.length} hiệu ứng đang dùng`}</div>
     {!detecting && face === null && <button type="button" onClick={() => setDetectRetry(v => v + 1)}>Thử nhận diện lại</button>}
     {faces.length > 1 && <label className="ml-face">Khuôn mặt<select disabled={blocked} value={face ?? ''} onChange={e => {
       setFace(Number(e.target.value));
-      setCompare(false);
+      onCompareChange(false);
     }}>{faces.map(f => <option key={f.faceIndex} value={f.faceIndex}>Khuôn mặt {f.faceIndex + 1}</option>)}</select></label>}
-    <nav className="ml-tabs" aria-label="Nhóm makeup">{groups.map(g => <button key={g} type="button" aria-pressed={g === group} onClick={() => setGroup(g)}><FaceFeatureIcon name={groupIcons[g]} /><span>{g}</span></button>)}</nav>
-    {group === 'Phong cách' ? <div className="ml-presets">{recipes.map(p => <button key={p.name} type="button" disabled={blocked} aria-pressed={preset === p.name} onClick={() => choose(p)}><span className="ml-colors">{p.effects.filter(x => x[2]).slice(0, 3).map((x, i) => <i key={i} style={{ background: x[2] }} />)}<i style={{ background: '#dfb59a' }} /></span>{p.name}</button>)}</div> : <div className="ml-effects">{defs.filter(d => d.group === group).map(d => { const v = settings[d.id]; return <section key={d.id}><div className="ml-effect-head"><strong><FaceFeatureIcon name={effectIcons[d.id]} />{d.name}</strong><span>{Math.round((v?.intensity ?? 0) * 100)}%</span></div><div className="ml-range">{d.color && <input type="color" aria-label={'Màu ' + d.name} value={v?.color ?? d.color} disabled={blocked} onChange={e => update(d.id, { color: e.target.value, intensity: v?.intensity || .45 })} />}<input aria-label={d.name} type="range" min="0" max="100" value={Math.round((v?.intensity ?? 0) * 100)} disabled={blocked} onChange={e => update(d.id, { intensity: Number(e.target.value) / 100 })} /></div>{d.palette && <div className="ml-swatches">{d.palette.map(c => <button key={c} type="button" aria-label={`${d.name} ${c}`} title={c} aria-pressed={(v?.color ?? d.color) === c} disabled={blocked} style={{ background: c }} onClick={() => update(d.id, { color: c, intensity: v?.intensity || .45 })} />)}</div>}</section>; })}</div>}
+
+    {group === 'Phong cách' ? <div className="ml-presets v9-makeup-recipes" role="group" aria-label="Phong cách trang điểm">{recipes.map(recipe => {
+      const colors = recipe.effects.map(([id, , color]) => color ?? defs.find(def => def.id === id)?.color).filter(Boolean).slice(0, 3);
+      return <button key={recipe.name} type="button" disabled={blocked} aria-pressed={preset === recipe.name} onClick={() => choose(recipe)}>
+        <span className="v9-recipe-preview" aria-hidden="true">
+          <MakeupEffectIcon id={recipe.effects[0][0]} />
+          <span className="v9-recipe-palette">{[...colors, '#dfb59a'].map((color, index) => <i key={index} style={{ background: color }} />)}</span>
+        </span>
+        <span>{recipe.name}</span>
+      </button>;
+    })}</div> : <div className="v7-effect-controls">
+      {groupDefs.length>1&&<nav className="v7-effect-tabs v71-effect-grid" aria-label="Chọn hiệu ứng" data-count={groupDefs.length}>{groupDefs.map(d=><button type="button" key={d.id} data-effect={d.id} title={d.name} aria-label={(settings[d.id]?.intensity ?? 0) > 0 ? d.name + ' · đang dùng' : d.name} aria-pressed={currentDef?.id===d.id} onClick={()=>setActiveEffects(previous => ({ ...previous, [group]: d.id }))}><span className="v71-effect-art"><MakeupEffectIcon id={d.id}/></span><span className="v71-effect-label">{d.id==='UNDER_EYE_BRIGHTEN'?'Giảm thâm':d.name}</span>{(settings[d.id]?.intensity??0)>0&&<i className="v71-active-dot" aria-hidden="true"/>}</button>)}</nav>}
+      {currentDef&&(()=>{const d=currentDef,v=settings[d.id],amount=Math.round((v?.intensity??0)*100);return <section key={d.id} className="v7-effect-card" data-effect={d.id}>
+        <div className="v7-effect-title v71-effect-title" data-effect={d.id}>{groupDefs.length===1?<><span className="v71-effect-art"><MakeupEffectIcon id={d.id}/></span><strong>{d.name}</strong></>:<strong>Điều chỉnh</strong>}<button type="button" className="v7-reset-effect" disabled={blocked||!v} onClick={()=>resetEffect(d.id)} title="Đặt lại hiệu ứng" aria-label={'Đặt lại '+d.name}><RotateCcw size={15} /></button></div>
+        {d.color&&<><div className="v7-palette-head"><span>{d.id==='FOUNDATION'?'Tông da':d.group==='Môi'?'Màu son':'Màu sắc'}</span><label className="v7-custom-color" title="Chọn màu tùy chỉnh"><span style={{background:v?.color??d.color}}/>Tùy chỉnh<input type="color" aria-label={'Màu '+d.name} value={v?.color??d.color} disabled={blocked} onChange={ev=>update(d.id,{color:ev.target.value,intensity:v?.intensity||.45})}/></label></div>
+        <div className="ml-swatches v7-swatches">{d.palette?.map(c=><button key={c} type="button" aria-label={d.name+' '+c} title={c} aria-pressed={(v?.color??d.color)===c} disabled={blocked} style={{background:c}} onClick={()=>update(d.id,{color:c,intensity:v?.intensity||.45})}/>)}</div></>}
+        <div className="v7-strength-head"><span>Cường độ</span><b>{amount}%</b></div><input className="v7-strength" style={{background:'linear-gradient(to right,var(--effect) '+amount+'%,#e1e2e9 '+amount+'%)'}} aria-label={d.name} type="range" min="0" max="100" value={amount} disabled={blocked} onChange={ev=>update(d.id,{intensity:Number(ev.target.value)/100})}/>
+
+      </section>})()}
+    </div>}
     {error && <div className="ml-error" role="alert">{error}{requestId && face !== null && <button type="button" disabled={running || applying} onClick={() => setRetry(v => v + 1)}>Thử lại</button>}</div>}
-    <div className="ml-actions"><button type="button" disabled={disabled || !previewReady || applying} aria-pressed={compare} onClick={() => setCompare(v => !v)}>{compare ? 'Xem makeup' : 'Xem ảnh gốc'}</button><button type="button" disabled={applying || !effects.length} onClick={() => { setSettings({}); setPreset(''); setCompare(false); setError(''); }}>Đặt lại</button></div>
-    <button className="ml-primary" type="button" disabled={blocked || running || !requestId || rendered !== requestId} onClick={() => void apply()}>Áp dụng vào ảnh</button><small className="ml-note">{effects.length} hiệu ứng đang bật. Xem trước tự cập nhật; chỉ lưu ảnh khi áp dụng. Khi rời công cụ, bản xem trước bị bỏ.</small></section>;
+    <div className="v7-makeup-footer">
+      <div className="ml-actions">
+        <button type="button" disabled={disabled || !previewUrl || renderedFace !== face || applying} aria-pressed={compare} onClick={() => onCompareChange(!compare)}><Columns2 size={14} /> So sánh</button>
+        <button type="button" disabled={applying || !Object.keys(settings).length} onClick={() => { setSettings({}); setPreset(''); onCompareChange(false); setError(''); }}><RotateCcw size={14} /> Đặt lại tất cả</button>
+      </div>
+    <button className="ml-primary" type="button" disabled={blocked || running || !previewReady} onClick={() => void apply()}>Áp dụng vào ảnh</button></div></section>;
 }

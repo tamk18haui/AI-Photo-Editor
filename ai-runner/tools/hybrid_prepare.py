@@ -201,7 +201,7 @@ def main():
     os.environ['AI_V4_GFPGAN_FIXED_NOISE']='0'
     os.environ['HF_HUB_OFFLINE']='1'
     os.environ['TRANSFORMERS_OFFLINE']='1'
-    p=argparse.ArgumentParser(description=__doc__); p.add_argument('--photo',type=Path,required=True); p.add_argument('--models',nargs='+',choices=KEYS,default=KEYS); p.add_argument('--threads',type=int,default=4); p.add_argument('--repeat',type=int,default=5); p.add_argument('--esr-size',type=int,default=144); p.add_argument('--lama-height',type=int,default=512); p.add_argument('--lama-width',type=int,default=512); p.add_argument('--reuse-backup',type=Path); p.add_argument('--child',choices=KEYS); p.add_argument('--report-dir',type=Path)
+    p=argparse.ArgumentParser(description=__doc__); p.add_argument('--photo',type=Path,required=True); p.add_argument('--models',nargs='+',choices=KEYS,default=KEYS); p.add_argument('--threads',type=int,default=4); p.add_argument('--repeat',type=int,default=5); p.add_argument('--esr-size',type=int,default=276); p.add_argument('--lama-height',type=int,default=512); p.add_argument('--lama-width',type=int,default=512); p.add_argument('--reuse-backup',type=Path); p.add_argument('--child',choices=KEYS); p.add_argument('--report-dir',type=Path)
     a=p.parse_args(); a.photo=a.photo.resolve()
     if not a.photo.is_file() or not 1<=a.threads<= (os.cpu_count() or 1) or not 2<=a.repeat<=20 or a.esr_size%2 or not 32<=a.esr_size<=512 or any(x%8 or not 128<=x<=1024 for x in (a.lama_height,a.lama_width)): p.error('Invalid photo, threads, repeat or dimensions')
     os.environ['AI_V4_THREADS']=str(a.threads)

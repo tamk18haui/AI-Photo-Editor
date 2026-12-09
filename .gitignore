@@ -25,3 +25,14 @@ temp/
 
 # Windows
 Thumbs.db
+# Local Codex skills
+.agents/
+
+# Local backups and logs
+*.bak
+backend/startup-error.txt
+
+# Local environment secrets
+.env
+.env.local
+.env.*.local
